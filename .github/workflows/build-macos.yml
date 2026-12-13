@@ -1,0 +1,60 @@
+name: Build macOS app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "shells/desktop/**"
+      - ".github/workflows/build-macos.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: shells/desktop/package-lock.json
+
+      - name: Install dependencies
+        working-directory: shells/desktop
+        run: npm ci
+
+      - name: Build DMG and ZIP
+        working-directory: shells/desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          npm run build:mac -- --x64 --arm64
+          ls -lh release
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-learning-macos
+          path: |
+            shells/desktop/release/*.dmg
+            shells/desktop/release/*.zip
+          if-no-files-found: error
+
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="macos-build-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" \
+            --title "AI 学习 macOS build ${GITHUB_RUN_NUMBER}" \
+            --notes "Unsigned macOS build for Intel and Apple Silicon. First launch: right-click the app and choose Open." \
+            --prerelease \
+            shells/desktop/release/*.dmg \
+            shells/desktop/release/*.zip

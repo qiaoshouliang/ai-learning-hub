@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "description": "AI 学习工作台 macOS 桌面壳",
+  "author": "qiaoshouliang",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -12,6 +13,7 @@
   "build": {
     "appId": "com.ailearning.desktop",
     "productName": "AI 学习",
+    "artifactName": "AI-Learning-${version}-${arch}.${ext}",
     "directories": {
       "output": "release"
     },
@@ -22,6 +24,7 @@
     "mac": {
       "category": "public.app-category.education",
       "icon": "icon.png",
+      "identity": null,
       "target": [
         "dmg",
         "zip"
