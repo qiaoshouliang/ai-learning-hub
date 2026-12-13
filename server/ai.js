@@ -6,6 +6,8 @@ import { getState, update } from "./store.js";
 const API_KEY = process.env.AI_API_KEY || process.env.OPENAI_API_KEY || "";
 const BASE_URL = (process.env.AI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "");
 const MODEL = process.env.AI_MODEL || "gpt-4o-mini";
+const TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS || 90_000);
+const DISABLE_THINKING = process.env.AI_DISABLE_THINKING !== "false";
 const DIGEST_VERSION = 2;
 
 export function aiStatus() {
@@ -18,19 +20,23 @@ export function aiStatus() {
 
 async function chat(messages, { maxTokens = 400, temperature = 0.3 } = {}) {
   if (!API_KEY) throw new Error("未配置 AI_API_KEY");
+  const body = {
+    model: MODEL,
+    messages,
+    max_tokens: maxTokens,
+    temperature,
+  };
+  // Qwen reasoning models can spend the whole token budget on hidden
+  // reasoning for a short summary. Turn it off for low-latency digests.
+  if (DISABLE_THINKING && /^qwen/i.test(MODEL)) body.enable_thinking = false;
   const response = await fetch(`${BASE_URL}/chat/completions`, {
     method: "POST",
-    signal: AbortSignal.timeout(40_000),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${API_KEY}`,
     },
-    body: JSON.stringify({
-      model: MODEL,
-      messages,
-      max_tokens: maxTokens,
-      temperature,
-    }),
+    body: JSON.stringify(body),
   });
   if (!response.ok) {
     const detail = await response.text();
