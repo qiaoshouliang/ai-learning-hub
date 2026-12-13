@@ -1,0 +1,10 @@
+node_modules/
+dist/
+data/
+tools/
+.env
+*.log
+.DS_Store
+shells/desktop/release/
+shells/ios/ios/App/Pods/
+shells/ios/ios/App/App/public/

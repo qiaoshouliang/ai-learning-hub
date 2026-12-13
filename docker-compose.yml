@@ -1,0 +1,23 @@
+services:
+  app:
+    build: .
+    container_name: ai-learning-hub
+    restart: unless-stopped
+    ports:
+      - "${BIND_ADDR:-0.0.0.0}:3000:3000"
+    environment:
+      PORT: 3000
+      DATA_DIR: /data
+      TZ: Asia/Shanghai
+      ACCESS_CODE: ${ACCESS_CODE:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com/v1}
+      AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
+      X_BEARER_TOKEN: ${X_BEARER_TOKEN:-}
+      RSSHUB_BASE: ${RSSHUB_BASE:-https://rsshub.app}
+      FEED_REFRESH_MINUTES: ${FEED_REFRESH_MINUTES:-30}
+    volumes:
+      - ai-learning-data:/data
+
+volumes:
+  ai-learning-data:
