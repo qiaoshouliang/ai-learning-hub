@@ -613,7 +613,7 @@ export default function ProfilePage() {
               </li>
               <li>
                 <span>AI 摘要</span>
-                <strong>{data.ai.enabled ? `已连接 · ${data.ai.model}` : "未配置（规则模式）"}</strong>
+                <strong>{data.ai.enabled ? `已配置 · ${data.ai.model}` : "未配置（规则模式）"}</strong>
               </li>
               <li>
                 <span>X 数据源</span>

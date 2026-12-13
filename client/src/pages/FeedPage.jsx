@@ -176,7 +176,7 @@ export default function FeedPage() {
             <Sparkles size={17} />
           </span>
           <div>
-            <strong>{data.ai.enabled ? "AI 已连接" : "规则模式"}</strong>
+            <strong>{data.ai.enabled ? "AI 已配置" : "规则模式"}</strong>
             <small>{data.ai.enabled ? data.ai.model : "配置后可中文解读"}</small>
           </div>
         </div>
