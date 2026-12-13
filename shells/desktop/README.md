@@ -12,7 +12,13 @@ npm start
 
 Windows 也可以直接双击 `start.cmd`。
 
-默认地址是 `https://59-110-26-127.sslip.io`，也可以临时指定：
+默认连接云端地址 `https://59-110-26-127.sslip.io`。
+你也可以在应用顶部菜单栏 **「连接」** 中随时一键切换：
+
+- `本地电脑服务 (http://localhost:3000)`（切换本地运行后选择此项，自动记忆）
+- `云端服务器 (https://59-110-26-127.sslip.io)`
+
+或者通过环境变量临时指定：
 
 ```bash
 AI_LEARNING_URL=https://你的地址 npm start

@@ -1,0 +1,321 @@
+import crypto from "node:crypto";
+import { lessonById } from "./content/index.js";
+import { aiConfig, chat } from "./llm.js";
+import { addXp, getState, update } from "./store.js";
+
+function makeId(prefix = "m") {
+  return `${prefix}_${Date.now().toString(36)}_${crypto.randomBytes(3).toString("hex")}`;
+}
+
+export function getLessonTutorData(lessonId) {
+  const state = getState();
+  return {
+    messages: state.tutorChats?.[lessonId] || [],
+    supplements: state.supplements?.[lessonId] || [],
+  };
+}
+
+export async function askLessonTutor(lessonId, { question, quote = "" } = {}) {
+  const lesson = lessonById.get(lessonId);
+  if (!lesson) throw new Error("课程不存在");
+  const cleanQuestion = String(question || "").trim().slice(0, 1500);
+  const cleanQuote = String(quote || "").trim().slice(0, 600);
+  if (!cleanQuestion) throw new Error("请输入你想提问的问题");
+
+  const { apiKey } = aiConfig();
+  if (!apiKey) {
+    throw new Error("尚未配置 AI_API_KEY，请在服务端 .env 配置大模型密钥后再使用 AI 随堂答疑");
+  }
+
+  const state = getState();
+  const history = (state.tutorChats?.[lessonId] || []).slice(-8);
+  const existingSupplements = (state.supplements?.[lessonId] || [])
+    .map((item) => item.title)
+    .slice(0, 8);
+
+  const systemPrompt = `你是「AI 学习工作台」的随堂一对一导师。学习者正在学习《${lesson.stageTitle} · ${lesson.title}》（${lesson.subtitle}）。
+学习者背景：当前水平=${state.profile?.level || "beginner"}，学习目标="${state.profile?.goal || "掌握 AI 技术并落地应用"}"。
+
+【本课核心目标】
+${(lesson.objectives || []).map((item, idx) => `${idx + 1}. ${item}`).join("\n")}
+
+【本课教材正文摘录】
+${String(lesson.content || "").slice(0, 4800)}
+${existingSupplements.length ? `\n【本课已沉淀的补充知识点】\n${existingSupplements.join("；")}` : ""}
+
+回答准则：
+1. 紧扣本课上下文，直击学习者的疑惑，不要说空泛套话。
+2. 先用一两句直觉或贴切类比（合适时可结合图像识别、体育视频分析或日常工程场景）点破本质，再给出清晰原理、步骤或简短代码示例。
+3. 使用结构清晰的简体中文 Markdown（小标题、加粗关键概念、必要时配代码块），篇幅适中（一般 150–420 字），方便学习者理解后一键沉淀进课程讲义。`;
+
+  const userContent = cleanQuote
+    ? `我在读到本课这段内容时有疑问：\n> ${cleanQuote.replace(/\n+/g, "\n> ")}\n\n我的问题：${cleanQuestion}`
+    : cleanQuestion;
+
+  const llmMessages = [
+    { role: "system", content: systemPrompt },
+    ...history.map((entry) => ({
+      role: entry.role === "assistant" ? "assistant" : "user",
+      content: entry.quote
+        ? `[引用原文：${entry.quote}]\n${entry.content}`
+        : entry.content,
+    })),
+    { role: "user", content: userContent },
+  ];
+
+  const answer = await chat(llmMessages, { maxTokens: 950, temperature: 0.3 });
+  const nowIso = new Date().toISOString();
+  const userMessage = {
+    id: makeId("u"),
+    role: "user",
+    content: cleanQuestion,
+    quote: cleanQuote,
+    at: nowIso,
+  };
+  const assistantMessage = {
+    id: makeId("a"),
+    role: "assistant",
+    content: answer,
+    question: cleanQuestion,
+    quote: cleanQuote,
+    supplementedId: null,
+    at: new Date().toISOString(),
+  };
+
+  update((current) => {
+    current.tutorChats = current.tutorChats || {};
+    const list = current.tutorChats[lessonId] || [];
+    list.push(userMessage, assistantMessage);
+    current.tutorChats[lessonId] = list.slice(-40);
+  });
+
+  return {
+    userMessage,
+    assistantMessage,
+    messages: getState().tutorChats[lessonId],
+  };
+}
+
+export function clearLessonChat(lessonId) {
+  const lesson = lessonById.get(lessonId);
+  if (!lesson) throw new Error("课程不存在");
+  update((current) => {
+    if (current.tutorChats) delete current.tutorChats[lessonId];
+  });
+  return { ok: true, messages: [] };
+}
+
+function parseDistilledJson(rawText) {
+  const text = String(rawText || "")
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start === -1 || end === -1 || end <= start) {
+    throw new Error("未找到 JSON 对象");
+  }
+  const sanitized = text
+    .slice(start, end + 1)
+    .replace(/\\(?!["\\/bfnrt]|u[0-9a-fA-F]{4})/g, "\\\\");
+  return JSON.parse(sanitized);
+}
+
+async function distillQA({ lesson, question, answer, quote }) {
+  const { apiKey } = aiConfig();
+  if (!apiKey) {
+    return {
+      title: String(question || "课堂补充笔记").slice(0, 36),
+      markdown: answer,
+      keyPoint: String(question || "").slice(0, 48),
+      card: null,
+    };
+  }
+
+  try {
+    const raw = await chat(
+      [
+        {
+          role: "system",
+          content: `你是严谨的 AI 教材主编。学习者在学习《${lesson.title}》时通过问答弄懂了一个疑点，现在要把这段问答提炼成一段永久嵌入课程正文的「补充讲义模块」。
+要求：
+1. 去除对话寒暄口吻（如“你问得很好”、“简单来说”），改写为像正式优秀教材一样清晰、精炼、逻辑严密的补充章节。
+2. 保留关键公式、代码片段或直观类比，使用 Markdown 排版（内部可使用加粗、列表、代码块，不要重复输出一级/二级总标题）。
+3. 提炼一句 45 字以内的核心要点（keyPoint），以及一张用于间隔复习的抽认卡（card.front 为自测提问，card.back 为 80 字以内的核心答案）。
+4. 严格只输出合法 JSON 对象，格式如下：
+{"title":"补充知识点标题（10-26字）","markdown":"提炼后的教材级 Markdown 正文","keyPoint":"一句话核心要点","card":{"front":"复习自测问题","back":"简明标准答案"}}`,
+        },
+        {
+          role: "user",
+          content: `${quote ? `关联原文：${quote}\n` : ""}学习者提问：${question}\n导师解答：\n${answer}`,
+        },
+      ],
+      { maxTokens: 1000, temperature: 0.2 },
+    );
+    const parsed = parseDistilledJson(raw);
+    const title = String(parsed.title || question || "补充知识点").trim().slice(0, 60);
+    const markdown = String(parsed.markdown || answer).trim().slice(0, 6000);
+    const keyPoint = String(parsed.keyPoint || "").trim().slice(0, 120);
+    const front = String(parsed.card?.front || "").trim().slice(0, 180);
+    const back = String(parsed.card?.back || "").trim().slice(0, 320);
+    return {
+      title: title || "补充知识点",
+      markdown: markdown || answer,
+      keyPoint,
+      card: front && back ? { front, back } : null,
+    };
+  } catch (error) {
+    console.warn("[tutor] 结构化提炼回退为原解答：", error.message);
+    const cleanQ = String(question || "问答补充解析").replace(/[？?]+$/, "").slice(0, 40);
+    return {
+      title: `补充解析：${cleanQ}`,
+      markdown: answer,
+      keyPoint: "",
+      card: question
+        ? {
+            front: String(question).slice(0, 160),
+            back: String(answer).replace(/[#*`>\n]+/g, " ").trim().slice(0, 220),
+          }
+        : null,
+    };
+  }
+}
+
+export async function createLessonSupplement(
+  lessonId,
+  { messageId, title, markdown, keyPoint = "", quote = "" } = {},
+) {
+  const lesson = lessonById.get(lessonId);
+  if (!lesson) throw new Error("课程不存在");
+
+  const state = getState();
+  const chatList = state.tutorChats?.[lessonId] || [];
+  const existingList = state.supplements?.[lessonId] || [];
+
+  let distilled;
+  let linkedMsg = null;
+
+  if (messageId) {
+    const msgIndex = chatList.findIndex((item) => item.id === messageId && item.role === "assistant");
+    if (msgIndex === -1) throw new Error("未找到对应的答疑记录");
+    linkedMsg = chatList[msgIndex];
+    if (linkedMsg.supplementedId) {
+      const already = existingList.find((item) => item.id === linkedMsg.supplementedId);
+      if (already) {
+        return { supplement: already, supplements: existingList, alreadyExists: true, xpGained: 0 };
+      }
+    }
+    const prevUser = msgIndex > 0 && chatList[msgIndex - 1]?.role === "user" ? chatList[msgIndex - 1] : null;
+    const question = linkedMsg.question || prevUser?.content || "课堂追问";
+    const usedQuote = linkedMsg.quote || prevUser?.quote || quote || "";
+    distilled = await distillQA({
+      lesson,
+      question,
+      answer: linkedMsg.content,
+      quote: usedQuote,
+    });
+    distilled.quote = usedQuote;
+    distilled.question = question;
+  } else {
+    const cleanTitle = String(title || "").trim().slice(0, 60);
+    const cleanMd = String(markdown || "").trim().slice(0, 6000);
+    if (!cleanTitle || !cleanMd) throw new Error("请填写补充标题与内容");
+    distilled = {
+      title: cleanTitle,
+      markdown: cleanMd,
+      keyPoint: String(keyPoint || "").trim().slice(0, 120),
+      quote: String(quote || "").trim().slice(0, 600),
+      question: "",
+      card: {
+        front: `${lesson.title}：${cleanTitle}`,
+        back: cleanMd.replace(/[#*`>\n]+/g, " ").trim().slice(0, 220),
+      },
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const supplement = {
+    id: makeId("sup"),
+    title: distilled.title,
+    question: distilled.question || "",
+    quote: distilled.quote || "",
+    markdown: distilled.markdown,
+    keyPoint: distilled.keyPoint || "",
+    card: distilled.card,
+    sourceMessageId: messageId || null,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  let xpGained = 0;
+  update((current) => {
+    current.supplements = current.supplements || {};
+    const list = current.supplements[lessonId] || [];
+    list.push(supplement);
+    current.supplements[lessonId] = list.slice(-30);
+
+    if (messageId && current.tutorChats?.[lessonId]) {
+      const target = current.tutorChats[lessonId].find((item) => item.id === messageId);
+      if (target) target.supplementedId = supplement.id;
+    }
+
+    if (supplement.card?.front && supplement.card?.back) {
+      const reviewKey = `supp:${lessonId}:${supplement.id}`;
+      current.reviews[reviewKey] = {
+        lessonId,
+        supplementId: supplement.id,
+        ease: 2.5,
+        interval: 1,
+        due: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+        reps: 0,
+        lapses: 0,
+        createdAt: nowIso,
+      };
+    }
+
+    xpGained = addXp(5, current.profile?.timezone || "Asia/Shanghai");
+  });
+
+  return {
+    supplement,
+    supplements: getState().supplements[lessonId],
+    messages: getState().tutorChats?.[lessonId] || [],
+    reviewCardAdded: Boolean(supplement.card),
+    xpGained,
+  };
+}
+
+export function updateLessonSupplement(lessonId, supplementId, { title, markdown, keyPoint } = {}) {
+  const lesson = lessonById.get(lessonId);
+  if (!lesson) throw new Error("课程不存在");
+  let updated = null;
+  update((current) => {
+    const list = current.supplements?.[lessonId] || [];
+    const target = list.find((item) => item.id === supplementId);
+    if (!target) throw new Error("补充内容不存在");
+    if (typeof title === "string" && title.trim()) target.title = title.trim().slice(0, 60);
+    if (typeof markdown === "string" && markdown.trim()) target.markdown = markdown.trim().slice(0, 6000);
+    if (typeof keyPoint === "string") target.keyPoint = keyPoint.trim().slice(0, 120);
+    target.updatedAt = new Date().toISOString();
+    updated = target;
+  });
+  return { supplement: updated, supplements: getState().supplements?.[lessonId] || [] };
+}
+
+export function deleteLessonSupplement(lessonId, supplementId) {
+  const lesson = lessonById.get(lessonId);
+  if (!lesson) throw new Error("课程不存在");
+  update((current) => {
+    const list = current.supplements?.[lessonId] || [];
+    current.supplements[lessonId] = list.filter((item) => item.id !== supplementId);
+    if (!current.supplements[lessonId].length) delete current.supplements[lessonId];
+
+    if (current.tutorChats?.[lessonId]) {
+      for (const msg of current.tutorChats[lessonId]) {
+        if (msg.supplementedId === supplementId) msg.supplementedId = null;
+      }
+    }
+    delete current.reviews[`supp:${lessonId}:${supplementId}`];
+  });
+  return { ok: true, supplements: getState().supplements?.[lessonId] || [] };
+}

@@ -1,58 +1,17 @@
 import crypto from "node:crypto";
 import { dateKey } from "./dates.js";
 import { getFeedItem, getFeed } from "./feed.js";
+import { aiConfig, aiStatus, chat } from "./llm.js";
 import { getState, update } from "./store.js";
 
-const API_KEY = process.env.AI_API_KEY || process.env.OPENAI_API_KEY || "";
-const BASE_URL = (process.env.AI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "");
-const MODEL = process.env.AI_MODEL || "gpt-4o-mini";
-const TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS || 90_000);
-const DISABLE_THINKING = process.env.AI_DISABLE_THINKING !== "false";
+export { aiStatus };
+
 const DIGEST_VERSION = 2;
-
-export function aiStatus() {
-  return {
-    enabled: Boolean(API_KEY),
-    model: API_KEY ? MODEL : "",
-    baseUrl: API_KEY ? BASE_URL : "",
-  };
-}
-
-async function chat(messages, { maxTokens = 400, temperature = 0.3 } = {}) {
-  if (!API_KEY) throw new Error("未配置 AI_API_KEY");
-  const body = {
-    model: MODEL,
-    messages,
-    max_tokens: maxTokens,
-    temperature,
-  };
-  // Qwen reasoning models can spend the whole token budget on hidden
-  // reasoning for a short summary. Turn it off for low-latency digests.
-  if (DISABLE_THINKING && /^qwen/i.test(MODEL)) body.enable_thinking = false;
-  const response = await fetch(`${BASE_URL}/chat/completions`, {
-    method: "POST",
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${API_KEY}`,
-    },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(`AI 接口 HTTP ${response.status}: ${detail.slice(0, 200)}`);
-  }
-  const data = await response.json();
-  const text = data.choices?.[0]?.message?.content?.trim();
-  if (!text) throw new Error("AI 返回为空");
-  return text;
-}
 
 function fallbackSummary(item) {
   const raw = (item.summary || item.title || "").replace(/\s+/g, " ").trim();
   if (!raw) return "这条动态暂无摘要，点击原文查看详情。";
-  const text = raw.length > 170 ? `${raw.slice(0, 170)}…` : raw;
-  return text;
+  return raw.length > 170 ? `${raw.slice(0, 170)}…` : raw;
 }
 
 export async function summarizeItem(itemId, { force = false } = {}) {
@@ -63,23 +22,24 @@ export async function summarizeItem(itemId, { force = false } = {}) {
   }
 
   const item = getFeedItem(itemId);
+  const { apiKey } = aiConfig();
   let text = "";
   let mode = "extractive";
-  if (API_KEY) {
+  if (apiKey) {
     try {
       text = await chat(
         [
           {
             role: "system",
             content:
-              "你是严谨的 AI 行业分析师。用简体中文总结资讯。只基于给定内容，不编造。第一句说明发生了什么，第二句说明为什么重要或对学习者的启发。总字数不超过 90 字，只输出正文。",
+              "你是严谨的 AI 与体育科技行业分析师。用简体中文总结资讯。只基于给定内容，不编造。第一句说明核心进展或产品动态，第二句说明为什么值得关注（对技术学习或体育视觉产品的启发）。总字数不超过 110 字，只输出正文。",
           },
           {
             role: "user",
             content: `来源：${item.sourceName}\n标题：${item.title}\n内容：${(item.summary || "").slice(0, 1800)}`,
           },
         ],
-        { maxTokens: 220, temperature: 0.2 },
+        { maxTokens: 240, temperature: 0.2 },
       );
       mode = "ai";
     } catch (error) {
@@ -109,7 +69,7 @@ function fallbackDigest(items) {
 export async function dailyDigest({ force = false } = {}) {
   const state = getState();
   const today = dateKey(new Date(), state.profile.timezone);
-  const items = getFeed({ limit: 50 }).items.filter((item) => {
+  const items = getFeed({ limit: 60 }).items.filter((item) => {
     const age = Date.now() - new Date(item.publishedAt).getTime();
     return age < 1000 * 60 * 60 * 72;
   });
@@ -122,7 +82,7 @@ export async function dailyDigest({ force = false } = {}) {
   if (!chosen.length) {
     return {
       date: today,
-      text: "资讯还没有同步。点击「刷新」获取最新 AI 动态。",
+      text: "资讯还没有同步。点击「刷新」获取最新 AI 与体育科技动态。",
       mode: "empty",
       cached: false,
       key,
@@ -130,9 +90,10 @@ export async function dailyDigest({ force = false } = {}) {
     };
   }
 
+  const { apiKey } = aiConfig();
   let text = "";
   let mode = "extractive";
-  if (API_KEY) {
+  if (apiKey) {
     const material = chosen
       .map(
         (item, index) =>
@@ -145,7 +106,7 @@ export async function dailyDigest({ force = false } = {}) {
           {
             role: "system",
             content:
-              "你是 AI 行业分析师，为一位正在系统学习 AI 的读者写每日简报。从给定资讯中挑选最值得关注的 3-5 条，用简体中文输出 Markdown：每条一个短标题 + 两句话（发生了什么、为什么值得关注），并保留来源名称。最后用一句话给出今天的学习建议。不要编造，不要重复原文长句，总字数 400 字以内。",
+              "你是 AI 与体育科技行业分析师，为一位正在系统学习 AI 并关注体育视觉/技战术分析产品的读者写每日简报。从给定资讯中挑选最值得关注的 3-5 条，用简体中文输出 Markdown：每条一个短标题 + 两句话（发生了什么、为什么值得关注），并保留来源名称。最后用一句话给出今天的学习建议。不要编造，不要重复原文长句，总字数 420 字以内。",
           },
           { role: "user", content: material },
         ],

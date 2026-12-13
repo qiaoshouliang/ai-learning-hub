@@ -7,6 +7,7 @@ import {
   totalLessons,
   totalMinutes,
 } from "./content/index.js";
+import { skills } from "./content/skills.js";
 import { addXp, getState, markLessonCompleted, recordStudy, update } from "./store.js";
 
 export const LEVELS = {
@@ -102,6 +103,7 @@ export function buildPath(state) {
           locked: !unlocked,
           quizCount: lesson.quiz?.length || 0,
           cardCount: lesson.cards?.length || 0,
+          supplementCount: (state.supplements?.[lesson.id] || []).length,
           dueCount: reviewStats.due,
           learned: reviewStats.total > 0,
         };
@@ -127,7 +129,10 @@ export function dueReviewCards(state) {
     .filter(([, review]) => new Date(review.due).getTime() <= now)
     .map(([key, review]) => {
       const lesson = lessonById.get(review.lessonId);
-      const card = lesson?.cards?.[review.cardIndex];
+      const supplement = review.supplementId
+        ? (state.supplements?.[review.lessonId] || []).find((item) => item.id === review.supplementId)
+        : null;
+      const card = supplement?.card || lesson?.cards?.[review.cardIndex];
       if (!lesson || !card) return null;
       return {
         key,
@@ -137,6 +142,7 @@ export function dueReviewCards(state) {
         stageColor: lesson.stageColor,
         front: card.front,
         back: card.back,
+        isSupplement: Boolean(supplement),
         interval: review.interval,
         reps: review.reps,
         ease: review.ease,
@@ -379,8 +385,11 @@ export function completeLesson(lessonId, { quizScore = 0, quizTotal } = {}) {
   if (!access.unlocked) throw new Error(access.reason || "该阶段尚未解锁");
   const total = Number(quizTotal) || lesson.quiz?.length || 0;
   const score = Math.max(0, Math.min(total, Number(quizScore) || 0));
-  const result = update(() => markLessonCompleted(lesson, { quizScore: score, quizTotal: total }));
-  return result;
+  const linkedSkillIds = skills.filter((skill) => skill.lessonId === lesson.id).map((skill) => skill.id);
+  const result = update(() =>
+    markLessonCompleted(lesson, { quizScore: score, quizTotal: total, linkedSkillIds }),
+  );
+  return { ...result, unlockedSkills: linkedSkillIds };
 }
 
 export function applyReview(reviewKey, grade) {
@@ -399,15 +408,15 @@ export function applyReview(reviewKey, grade) {
       lapses += 1;
       reps = 0;
     } else if (rating === 1) {
-      interval = Math.max(1, interval * 1.2);
+      interval = Math.max(1, Number((interval * 1.2).toFixed(2)));
       ease = Math.max(1.3, ease - 0.15);
       reps += 1;
     } else if (rating === 2) {
-      interval = interval <= 1 ? 3 : Math.min(180, interval * 2.2);
+      interval = interval <= 1 ? 3 : Math.min(180, Number((interval * ease).toFixed(2)));
       reps += 1;
     } else {
-      interval = Math.max(4, Math.min(240, interval * 3.2));
       ease = Math.min(3.2, ease + 0.15);
+      interval = Math.max(4, Math.min(240, Number((interval * ease * 1.3).toFixed(2))));
       reps += 1;
     }
 

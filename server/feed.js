@@ -1,13 +1,99 @@
 import fs from "node:fs";
+import path from "node:path";
 import crypto from "node:crypto";
 import Parser from "rss-parser";
 import { SOURCES_FILE } from "./paths.js";
 import { getState, update } from "./store.js";
+import { localizeFeedItem, translatePendingFeed, translationStatus } from "./translate.js";
 
 const parser = new Parser({ timeout: 15000 });
-const RSSHUB_BASE = (process.env.RSSHUB_BASE || "https://rsshub.app").replace(/\/$/, "");
+
+function rsshubBase() {
+  return (process.env.RSSHUB_BASE || "https://rsshub.app").replace(/\/$/, "");
+}
+
+const ARXIV_SPORTS_CV_URL =
+  "https://export.arxiv.org/api/query?search_query=" +
+  encodeURIComponent(
+    'cat:cs.CV AND (ti:sports OR abs:sports OR ti:"pose estimation" OR ti:"ball tracking" OR ti:"player tracking" OR ti:"action recognition")',
+  ) +
+  "&sortBy=submittedDate&sortOrder=descending&max_results=20";
+
+const ARXIV_RACKET_TACTICAL_URL =
+  "https://export.arxiv.org/api/query?search_query=" +
+  encodeURIComponent(
+    'ti:"table tennis" OR abs:"table tennis" OR ti:"racket" OR ti:"ball tracking" OR abs:"tactical analysis" OR ti:"sports video" OR ti:"badminton"',
+  ) +
+  "&sortBy=submittedDate&sortOrder=descending&max_results=15";
+
+const ARXIV_AI_URL =
+  "https://export.arxiv.org/api/query?search_query=cat:cs.AI&sortBy=submittedDate&sortOrder=descending&max_results=20";
 
 export const DEFAULT_SOURCES = [
+  {
+    id: "sportspro",
+    name: "SportsPro · 体育科技",
+    kind: "rss",
+    url: "https://www.sportspromedia.com/feed/",
+    color: "#f97316",
+    enabled: true,
+  },
+  {
+    id: "frontofficesports",
+    name: "Front Office Sports",
+    kind: "rss",
+    url: "https://frontofficesports.com/feed/",
+    color: "#38bdf8",
+    enabled: true,
+  },
+  {
+    id: "arxiv-sports-cv",
+    name: "arXiv · 运动视觉与姿态追踪",
+    kind: "rss",
+    url: ARXIV_SPORTS_CV_URL,
+    color: "#fb7185",
+    enabled: true,
+  },
+  {
+    id: "arxiv-racket-tactical",
+    name: "arXiv · 乒乓球与技战术分析",
+    kind: "rss",
+    url: ARXIV_RACKET_TACTICAL_URL,
+    color: "#f43f5e",
+    enabled: true,
+  },
+  {
+    id: "roboflow",
+    name: "Roboflow · 视觉工程实战",
+    kind: "rss",
+    url: "https://blog.roboflow.com/rss/",
+    color: "#22d3ee",
+    enabled: true,
+  },
+  {
+    id: "gh-ultralytics",
+    name: "GitHub · Ultralytics YOLO",
+    kind: "github",
+    repo: "ultralytics/ultralytics",
+    color: "#60a5fa",
+    enabled: true,
+  },
+  {
+    id: "gh-supervision",
+    name: "GitHub · Roboflow Supervision",
+    kind: "github",
+    repo: "roboflow/supervision",
+    color: "#c084fc",
+    enabled: true,
+  },
+  {
+    id: "qbitai",
+    name: "量子位 · 中文 AI 动态",
+    kind: "rss",
+    url: "https://www.qbitai.com/feed",
+    color: "#34d399",
+    enabled: true,
+  },
   {
     id: "openai",
     name: "OpenAI",
@@ -36,7 +122,7 @@ export const DEFAULT_SOURCES = [
     id: "arxiv-ai",
     name: "arXiv cs.AI",
     kind: "rss",
-    url: "https://rss.arxiv.org/rss/cs.AI",
+    url: ARXIV_AI_URL,
     color: "#b31b1b",
     enabled: true,
   },
@@ -57,26 +143,10 @@ export const DEFAULT_SOURCES = [
     enabled: true,
   },
   {
-    id: "x-openai",
-    name: "X · OpenAI",
-    kind: "rsshub",
-    route: "/twitter/user/OpenAI",
-    color: "#e5e7eb",
-    enabled: true,
-  },
-  {
-    id: "x-anthropic",
-    name: "X · Anthropic",
-    kind: "rsshub",
-    route: "/twitter/user/AnthropicAI",
-    color: "#d4a27f",
-    enabled: true,
-  },
-  {
-    id: "x-karpathy",
-    name: "X · Karpathy",
-    kind: "rsshub",
-    route: "/twitter/user/karpathy",
+    id: "x-sports-tech",
+    name: "X · 体育科技与乒乓球",
+    kind: "x",
+    query: '(Sportscode OR Hudl OR Catapult OR "Hawk-Eye" OR SwingVision OR "table tennis" AI OR 乒乓球 AI) -is:retweet',
     color: "#f59e0b",
     enabled: true,
   },
@@ -88,12 +158,82 @@ export const DEFAULT_SOURCES = [
     color: "#1d9bf0",
     enabled: true,
   },
+  {
+    id: "x-openai",
+    name: "X · OpenAI (RSSHub)",
+    kind: "rsshub",
+    route: "/twitter/user/OpenAI",
+    color: "#e5e7eb",
+    enabled: false,
+  },
+  {
+    id: "x-anthropic",
+    name: "X · Anthropic (RSSHub)",
+    kind: "rsshub",
+    route: "/twitter/user/AnthropicAI",
+    color: "#d4a27f",
+    enabled: false,
+  },
+  {
+    id: "x-karpathy",
+    name: "X · Karpathy (RSSHub)",
+    kind: "rsshub",
+    route: "/twitter/user/karpathy",
+    color: "#f59e0b",
+    enabled: false,
+  },
 ];
 
 export function ensureSources() {
+  fs.mkdirSync(path.dirname(SOURCES_FILE), { recursive: true });
   if (!fs.existsSync(SOURCES_FILE)) {
-    fs.mkdirSync(SOURCES_FILE.replace(/[\\/][^\\/]+$/, ""), { recursive: true });
     fs.writeFileSync(SOURCES_FILE, JSON.stringify(DEFAULT_SOURCES, null, 2), "utf8");
+    return listSources();
+  }
+  const existing = listSources();
+  const byId = new Map(existing.map((source) => [source.id, { ...source }]));
+  let changed = false;
+
+  // Upgrade legacy weekend-empty rss.arxiv.org URL to 24/7 export.arxiv.org Atom API
+  const legacyArxiv = byId.get("arxiv-ai");
+  if (legacyArxiv && legacyArxiv.url === "https://rss.arxiv.org/rss/cs.AI") {
+    legacyArxiv.url = ARXIV_AI_URL;
+    changed = true;
+  }
+
+  // Merge newly introduced default sources if missing from an older installation
+  if (!byId.has("sportspro")) {
+    const customRsshub = Boolean(process.env.RSSHUB_BASE && !process.env.RSSHUB_BASE.includes("rsshub.app"));
+    if (!customRsshub) {
+      for (const id of ["x-openai", "x-anthropic", "x-karpathy"]) {
+        if (byId.has(id) && byId.get(id).enabled) {
+          byId.get(id).enabled = false;
+          changed = true;
+        }
+      }
+    }
+    const merged = [];
+    const added = new Set();
+    for (const def of DEFAULT_SOURCES) {
+      if (byId.has(def.id)) {
+        merged.push(byId.get(def.id));
+      } else {
+        merged.push({ ...def });
+        changed = true;
+      }
+      added.add(def.id);
+    }
+    for (const item of existing) {
+      if (!added.has(item.id)) merged.push(item);
+    }
+    if (changed) {
+      fs.writeFileSync(SOURCES_FILE, JSON.stringify(merged, null, 2), "utf8");
+    }
+    return merged;
+  }
+
+  if (changed) {
+    fs.writeFileSync(SOURCES_FILE, JSON.stringify([...byId.values()], null, 2), "utf8");
   }
   return listSources();
 }
@@ -109,41 +249,62 @@ export function listSources() {
 }
 
 export function saveSources(next) {
-  const safe = (Array.isArray(next) ? next : []).slice(0, 30).map((source) => ({
-    id: String(source.id || "").slice(0, 40),
-    name: String(source.name || source.id || "未命名来源").slice(0, 40),
-    kind: ["rss", "rsshub", "x"].includes(source.kind) ? source.kind : "rss",
-    url: String(source.url || "").slice(0, 500),
-    route: String(source.route || "").slice(0, 300),
-    query: String(source.query || "").slice(0, 300),
-    color: String(source.color || "#94a3b8").slice(0, 20),
-    enabled: Boolean(source.enabled),
-  }));
-  fs.mkdirSync(SOURCES_FILE.replace(/[\\/][^\\/]+$/, ""), { recursive: true });
+  const seen = new Set();
+  const safe = (Array.isArray(next) ? next : [])
+    .slice(0, 40)
+    .map((source, index) => {
+      const name = String(source?.name || source?.id || `来源 ${index + 1}`).trim().slice(0, 48);
+      if (!name) return null;
+      let id = String(source?.id || name)
+        .toLowerCase()
+        .replace(/[^a-z0-9\u4e00-\u9fa5_-]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 40) || `source-${index + 1}`;
+      while (seen.has(id)) id = `${id}-${index + 1}`;
+      seen.add(id);
+      const kind = ["rss", "rsshub", "x", "github"].includes(source?.kind) ? source.kind : "rss";
+      return {
+        id,
+        name,
+        kind,
+        url: String(source?.url || "").trim().slice(0, 600),
+        route: String(source?.route || "").trim().slice(0, 300),
+        query: String(source?.query || "").trim().slice(0, 300),
+        repo: String(source?.repo || "").trim().slice(0, 120),
+        color: /^#[0-9a-f]{3,8}$/i.test(source?.color || "") ? source.color : "#38bdf8",
+        enabled: source?.enabled !== false,
+      };
+    })
+    .filter(Boolean);
+  fs.mkdirSync(path.dirname(SOURCES_FILE), { recursive: true });
   fs.writeFileSync(SOURCES_FILE, JSON.stringify(safe, null, 2), "utf8");
   return safe;
+}
+
+export function resetSources() {
+  fs.mkdirSync(path.dirname(SOURCES_FILE), { recursive: true });
+  fs.writeFileSync(SOURCES_FILE, JSON.stringify(DEFAULT_SOURCES, null, 2), "utf8");
+  return listSources();
 }
 
 export function sourceHealth() {
   const state = getState();
   return listSources().map((source) => {
     const status = state.feed.sourceStatus?.[source.id] || {};
+    const missingXToken = source.kind === "x" && !process.env.X_BEARER_TOKEN;
+    const skipped = Boolean(status.skipped || missingXToken);
     let hint = "";
-    if (source.kind === "x" && !process.env.X_BEARER_TOKEN) {
-      hint = "需要配置 X_BEARER_TOKEN";
-    }
-    if (source.kind === "rsshub") {
-      hint = "公共 RSSHub 可能被限流，可配置 RSSHUB_BASE";
+    if (missingXToken) {
+      hint = "可选：在 .env 配置 X_BEARER_TOKEN 后启用 X 实时抓取";
+    } else if (source.kind === "rsshub") {
+      hint = "公共 RSSHub 可能被 X 限流，建议配置自建 RSSHUB_BASE";
     }
     return {
-      id: source.id,
-      name: source.name,
-      kind: source.kind,
-      color: source.color,
-      enabled: source.enabled,
-      ok: Boolean(status.ok),
+      ...source,
+      ok: Boolean(status.ok) && !missingXToken,
+      skipped,
       count: status.count || 0,
-      error: status.error || "",
+      error: missingXToken ? "未配置 X_BEARER_TOKEN" : status.error || "",
       hint,
       lastRun: status.at || null,
     };
@@ -187,20 +348,68 @@ function stripHtml(input) {
     .trim();
 }
 
-function classify(title, summary) {
+function classify(title, summary, sourceId = "") {
+  if (sourceId.startsWith("arxiv-")) return "研究论文";
   const text = `${title} ${summary}`.toLowerCase();
   const rules = [
     {
+      name: "体育科技",
+      words: [
+        "sportscode",
+        "hudl",
+        "catapult",
+        "dartfish",
+        "hawk-eye",
+        "hawkeye",
+        "swingvision",
+        "pixellot",
+        "veo cam",
+        "second spectrum",
+        "genius sports",
+        "table tennis",
+        "wtt",
+        "ittf",
+        "racket",
+        "athlete",
+        "sports tech",
+        "tactical",
+        "player tracking",
+        "ball tracking",
+        "乒乓",
+        "鹰眼",
+        "体育",
+        "技战术",
+        "赛事",
+        "球拍",
+      ],
+    },
+    {
       name: "模型发布",
-      words: ["release", "launch", "introducing", "announce", "gpt-", "claude", "gemini", "llama", "qwen", "deepseek", "model card", "发布", "模型", "上线"],
+      words: [
+        "release",
+        "launch",
+        "introducing",
+        "announce",
+        "gpt-",
+        "claude",
+        "gemini",
+        "llama",
+        "qwen",
+        "deepseek",
+        "yolo",
+        "model card",
+        "发布",
+        "模型",
+        "开源",
+      ],
     },
     {
       name: "研究论文",
-      words: ["paper", "arxiv", "research", "study", "benchmark", "论文", "研究", "实验", "benchmark"],
+      words: ["paper", "arxiv", "research", "study", "benchmark", "dataset", "论文", "研究", "实验", "基准"],
     },
     {
       name: "产品工具",
-      words: ["api", "app", "feature", "tool", "plugin", "sdk", "product", "产品", "工具", "功能", "插件"],
+      words: ["api", "app", "feature", "tool", "plugin", "sdk", "product", "supervision", "产品", "工具", "功能", "插件"],
     },
     {
       name: "教程观点",
@@ -208,12 +417,14 @@ function classify(title, summary) {
     },
     {
       name: "行业动态",
-      words: ["funding", "acquisition", "partnership", "policy", "regulation", "hire", "layoff", "融资", "收购", "合作", "政策", "监管", "招聘"],
+      words: ["funding", "acquisition", "partnership", "policy", "regulation", "hire", "layoff", "融资", "收购", "合作", "政策", "监管"],
     },
   ];
   for (const rule of rules) {
     if (rule.words.some((word) => text.includes(word))) return rule.name;
   }
+  if (sourceId === "sportspro" || sourceId === "frontofficesports") return "体育科技";
+  if (sourceId.startsWith("gh-")) return "产品工具";
   return "行业动态";
 }
 
@@ -221,11 +432,18 @@ function makeItem({ title, link, summary, source, publishedAt, extra = {} }) {
   const cleanTitle = stripHtml(title).slice(0, 240) || "未命名动态";
   const cleanSummary = stripHtml(summary).slice(0, 900);
   const normalized = normalizeLink(link);
+  const dedupeKey = normalized
+    ? normalized.replace(/^(https?:\/\/arxiv\.org\/abs\/\d+\.\d+)v\d+$/i, "$1")
+    : `${cleanTitle}|${source.id}`;
   const id = crypto
     .createHash("sha1")
-    .update(`${normalized || cleanTitle}|${source.id}`)
+    .update(dedupeKey)
     .digest("hex")
     .slice(0, 16);
+  const parsedDate = publishedAt ? new Date(publishedAt) : new Date();
+  const safePublishedAt = Number.isNaN(parsedDate.getTime())
+    ? new Date().toISOString()
+    : parsedDate.toISOString();
   return {
     id,
     title: cleanTitle,
@@ -234,8 +452,8 @@ function makeItem({ title, link, summary, source, publishedAt, extra = {} }) {
     sourceId: source.id,
     sourceName: source.name,
     sourceColor: source.color,
-    category: source.id === "arxiv-ai" ? "研究论文" : classify(cleanTitle, cleanSummary),
-    publishedAt: new Date(publishedAt || Date.now()).toISOString(),
+    category: classify(cleanTitle, cleanSummary, source.id),
+    publishedAt: safePublishedAt,
     fetchedAt: new Date().toISOString(),
     ...extra,
   };
@@ -245,8 +463,8 @@ async function fetchText(url) {
   const response = await fetch(url, {
     signal: AbortSignal.timeout(15000),
     headers: {
-      "User-Agent": "AI-Learning-Hub/1.0 (+personal study dashboard)",
-      Accept: "application/rss+xml, application/xml, text/xml, */*",
+      "User-Agent": "AI-Learning-Hub/1.1 (+personal study dashboard)",
+      Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
     },
   });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -261,14 +479,43 @@ async function fetchRssSource(source, url) {
     .map((item) =>
       makeItem({
         title: item.title,
-        link: item.link || item.guid,
-        summary: item.contentSnippet || item.content || item.summary || "",
+        link: item.link || item.id || item.guid,
+        summary: item.contentSnippet || item.summary || item.content || "",
         source,
-        publishedAt: item.isoDate || item.pubDate || item.updated,
+        publishedAt: item.isoDate || item.pubDate || item.published || item.updated,
       }),
     )
     .filter((item) => item.title && item.link);
   return items;
+}
+
+async function fetchGithubReleases(source) {
+  const repo = String(source.repo || "").trim();
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) {
+    throw new Error("无效的 GitHub 仓库名（格式应为 owner/repo）");
+  }
+  const response = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=10`, {
+    signal: AbortSignal.timeout(12000),
+    headers: {
+      Accept: "application/vnd.github+json",
+      "User-Agent": "ai-learning-hub",
+      ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}),
+    },
+  });
+  if (!response.ok) throw new Error(`GitHub API HTTP ${response.status}`);
+  const releases = await response.json();
+  return (Array.isArray(releases) ? releases : [])
+    .slice(0, 10)
+    .map((release) =>
+      makeItem({
+        title: `${repo} 发布 ${release.name || release.tag_name}`,
+        link: release.html_url,
+        summary: release.body || "",
+        source,
+        publishedAt: release.published_at || release.created_at,
+      }),
+    )
+    .filter((item) => item.title && item.link);
 }
 
 async function fetchXSearch(source) {
@@ -339,13 +586,16 @@ export async function refreshFeed({ force = false } = {}) {
             if (!source.url) throw new Error("未配置 RSS 地址");
             items = await fetchRssSource(source, source.url);
           } else if (source.kind === "rsshub") {
-            items = await fetchRssSource(source, `${RSSHUB_BASE}${source.route || ""}`);
+            items = await fetchRssSource(source, `${rsshubBase()}${source.route || ""}`);
+          } else if (source.kind === "github") {
+            items = await fetchGithubReleases(source);
           } else if (source.kind === "x") {
             items = await fetchXSearch(source);
           }
           collected.push(...items);
           statuses[source.id] = {
             ok: true,
+            skipped: false,
             count: items.length,
             error: "",
             at: new Date().toISOString(),
@@ -367,7 +617,7 @@ export async function refreshFeed({ force = false } = {}) {
       if (!item?.id) continue;
       const normalizedItem = {
         ...item,
-        category: item.sourceId === "arxiv-ai" ? "研究论文" : classify(item.title, item.summary),
+        category: classify(item.title, item.summary, item.sourceId),
       };
       const previous = merged.get(item.id);
       if (!previous || new Date(item.publishedAt) > new Date(previous.publishedAt)) {
@@ -376,7 +626,7 @@ export async function refreshFeed({ force = false } = {}) {
     }
     const items = [...merged.values()]
       .sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt))
-      .slice(0, 360);
+      .slice(0, 450);
 
     update((state) => {
       state.feed.items = items;
@@ -384,13 +634,23 @@ export async function refreshFeed({ force = false } = {}) {
       state.feed.lastFetched = new Date().toISOString();
     });
 
-    const okCount = Object.values(statuses).filter((status) => status.ok).length;
+    await translatePendingFeed({ maxItems: 16 }).catch((error) => {
+      console.warn("[translate] 同步后即时翻译失败：", error.message);
+    });
+    if (translationStatus().pending > 0) {
+      translatePendingFeed().catch((error) => {
+        console.warn("[translate] 后台批量翻译失败：", error.message);
+      });
+    }
+
+    const activeNonSkipped = sources.filter((source) => !statuses[source.id]?.skipped);
+    const okCount = activeNonSkipped.filter((source) => statuses[source.id]?.ok).length;
     return {
       ok: true,
       newItems: collected.length,
       total: items.length,
       sourcesOk: okCount,
-      sourcesTotal: sources.length,
+      sourcesTotal: activeNonSkipped.length,
       at: new Date().toISOString(),
     };
   })();
@@ -402,6 +662,8 @@ export async function refreshFeed({ force = false } = {}) {
   }
 }
 
+export const FEED_CATEGORIES = ["体育科技", "模型发布", "研究论文", "产品工具", "教程观点", "行业动态"];
+
 export function getFeed({ category = "", q = "", source = "", savedOnly = false, limit = 120 } = {}) {
   const state = getState();
   const saved = new Set(state.savedIds || []);
@@ -410,11 +672,14 @@ export function getFeed({ category = "", q = "", source = "", savedOnly = false,
     .filter((item) => (category ? item.category === category : true))
     .filter((item) => (source ? item.sourceId === source : true))
     .filter((item) => (savedOnly ? saved.has(item.id) : true))
+    .map((item) => localizeFeedItem(item, state))
     .filter((item) => {
       if (!query) return true;
-      return `${item.title} ${item.summary} ${item.sourceName}`.toLowerCase().includes(query);
+      return `${item.title} ${item.summary} ${item.originalTitle || ""} ${item.originalSummary || ""} ${item.sourceName}`
+        .toLowerCase()
+        .includes(query);
     })
-    .slice(0, Math.min(300, Number(limit) || 120))
+    .slice(0, Math.min(400, Number(limit) || 120))
     .map((item) => ({
       ...item,
       saved: saved.has(item.id),
@@ -426,7 +691,8 @@ export function getFeed({ category = "", q = "", source = "", savedOnly = false,
     lastFetched: state.feed.lastFetched,
     total: state.feed.items?.length || 0,
     sources: sourceHealth(),
-    categories: ["模型发布", "研究论文", "产品工具", "教程观点", "行业动态"],
+    categories: FEED_CATEGORIES,
+    translation: translationStatus(),
   };
 }
 
@@ -446,8 +712,9 @@ export function getFeedItem(itemId) {
   const state = getState();
   const item = (state.feed.items || []).find((entry) => entry.id === itemId);
   if (!item) throw new Error("资讯不存在");
+  const localized = localizeFeedItem(item, state);
   return {
-    ...item,
+    ...localized,
     saved: (state.savedIds || []).includes(item.id),
     summaryText: state.summaries?.[item.id]?.text || "",
     summaryMode: state.summaries?.[item.id]?.mode || "",
@@ -462,15 +729,20 @@ export function feedOverview() {
     total: items.length,
     saved: saved.size,
     lastFetched: state.feed.lastFetched,
-    latest: items.slice(0, 4).map((item) => ({
-      id: item.id,
-      title: item.title,
-      sourceName: item.sourceName,
-      sourceColor: item.sourceColor,
-      category: item.category,
-      publishedAt: item.publishedAt,
-      link: item.link,
-    })),
+    categories: FEED_CATEGORIES,
+    translation: translationStatus(),
+    latest: items.slice(0, 4).map((raw) => {
+      const item = localizeFeedItem(raw, state);
+      return {
+        id: item.id,
+        title: item.title,
+        sourceName: item.sourceName,
+        sourceColor: item.sourceColor,
+        category: item.category,
+        publishedAt: item.publishedAt,
+        link: item.link,
+      };
+    }),
     sources: sourceHealth(),
   };
 }

@@ -11,7 +11,9 @@
 - **每日计划**：根据你的水平、每日分钟数和到期复习卡，自动安排今天学什么。
 - **间隔复习**：按「重来 / 困难 / 良好 / 容易」四档评分，用 SM-2 变体安排下次出现时间。
 - **进度系统**：XP、等级、连击、徽章、12 周热力图、阶段解锁（上一阶段完成 70% 解锁下一阶段）。
-- **知识流**：聚合 OpenAI、DeepMind、Hugging Face、arXiv、The Verge、TechCrunch 等 RSS，支持 X（Twitter）官方 API 与 RSSHub。
+- **AI 技能树（131 节点）**：5 大层级、15 个领域，涵盖数学、编程、机器学习、深度学习、**计算机视觉与体育技战术视频分析（多目标与球路追踪、姿态估计）**、大模型、RAG、Agent 与推理部署，完成关联课程自动点亮技能。
+- **体育科技与竞品情报（`/intel`）**：内置 **Hudl Sportscode、Catapult、Dartfish、Nacsport/Spiideo、Kinovea、Hawk-Eye（鹰眼/TTR）、STUPA（乒乓球 AI）、庞伯特 Pongbot、SwingVision、Veo/Pixellot、Second Spectrum** 等监控矩阵，支持行业预设一键切换、词边界精准匹配与单条 AI 中文解读。
+- **知识流**：聚合 SportsPro、Front Office Sports、arXiv（运动视觉/乒乓球与球拍技战术/AI）、Roboflow、量子位、OpenAI、DeepMind、Hugging Face、GitHub Releases（YOLO / Supervision）等源，支持界面直接启停/新增数据源，可选接入 X 官方 API 与 RSSHub。
 - **AI 摘要**：任意 OpenAI 兼容接口，生成中文单条摘要与每日 AI 简报；未配置时使用规则摘要，功能不阻塞。
 - **学习提醒**：Web Push 到手机/电脑，按时提醒未完成的学习与到期复习。
 - **PWA**：手机/桌面可安装，支持离线打开最近页面。
@@ -23,14 +25,14 @@
 
 ```bash
 npm install
-copy .env.example .env        # Windows
-# cp .env.example .env        # macOS / Linux
+cp .env.example .env          # macOS / Linux（Windows 用 copy .env.example .env）
 npm run serve
 ```
 
 打开 `http://localhost:3000`，按引导选择起点与每日目标。
 
-Windows 也可以直接双击 `start-ai-learning.cmd`，它会自动安装依赖、构建并启动。
+- **macOS / Linux 一键启动**：在终端运行 `./start-ai-learning.sh`，或在 Finder 双击 `start-ai-learning.command`（自动补齐 `.env`、构建前端并启动服务）。
+- **Windows 一键启动**：直接双击 `start-ai-learning.cmd`。
 
 ### 必看配置
 

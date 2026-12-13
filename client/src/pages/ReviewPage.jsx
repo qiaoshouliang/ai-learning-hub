@@ -9,7 +9,6 @@ import {
   Layers,
   Loader2,
   RotateCcw,
-  Sparkles,
   Trophy,
 } from "lucide-react";
 import { api, relativeTime } from "../api.js";
@@ -25,13 +24,15 @@ const GRADES = [
 
 function intervalHint(card, grade) {
   const interval = card.interval || 1;
+  const ease = card.ease || 2.5;
   if (grade === 0) return "10 分钟";
   if (grade === 1) return `${Math.max(1, Math.round(interval * 1.2))} 天`;
   if (grade === 2) {
-    const days = interval <= 1 ? 3 : Math.round(interval * 2.2);
+    const days = interval <= 1 ? 3 : Math.round(interval * ease);
     return `${Math.min(180, Math.max(3, days))} 天`;
   }
-  const days = Math.max(4, Math.round(interval * 3.2));
+  const nextEase = Math.min(3.2, ease + 0.15);
+  const days = Math.max(4, Math.round(interval * nextEase * 1.3));
   return `${Math.min(240, days)} 天`;
 }
 
@@ -93,7 +94,7 @@ export default function ReviewPage() {
 
   const grade = useCallback(
     async (value) => {
-      if (!current || grading || !flipped) return;
+      if (!current || grading || leaving || !flipped) return;
       setGrading(true);
       try {
         const result = await api("/api/reviews", {
@@ -103,23 +104,23 @@ export default function ReviewPage() {
         setDone((count) => count + 1);
         setXp((count) => count + (result.xp || 5));
         setLeaving(true);
-        setTimeout(() => {
+        window.requestAnimationFrame(() => {
           setLeaving(false);
           setFlipped(false);
+          setGrading(false);
           if (index >= cards.length - 1) {
             setFinished(true);
             refresh({ silent: true });
           } else {
             setIndex((valueIndex) => valueIndex + 1);
           }
-        }, 260);
+        });
       } catch (requestError) {
-        notify(requestError.message, "error");
-      } finally {
         setGrading(false);
+        notify(requestError.message, "error");
       }
     },
-    [current, grading, flipped, index, cards.length, notify, refresh],
+    [current, grading, leaving, flipped, index, cards.length, notify, refresh],
   );
 
   useEffect(() => {
@@ -169,8 +170,8 @@ export default function ReviewPage() {
     return (
       <>
         <PageHeader
-          eyebrow="SPACED REPETITION"
-          title={finishedAll ? "这一轮复习完成" : "现在没有到期的卡片"}
+          eyebrow="间隔记忆"
+          title={finishedAll ? "本轮复习已完成" : "当前没有到期卡片"}
           subtitle={
             finishedAll
               ? "记忆不是一次形成的。每一张卡都按你的评分重新安排了下次出现时间。"
@@ -181,7 +182,7 @@ export default function ReviewPage() {
           <div className="finish-orb">
             {finishedAll ? <Trophy size={32} /> : <CheckCircle2 size={32} />}
           </div>
-          <p className="eyebrow">{finishedAll ? "SESSION COMPLETE" : "ALL CLEAR"}</p>
+          <p className="eyebrow">{finishedAll ? "本轮小结" : "全部清空"}</p>
           <h2>{finishedAll ? `完成 ${done} 张卡片` : "今天的复习已经清空"}</h2>
           {finishedAll ? (
             <div className="finish-stats">
@@ -227,7 +228,7 @@ export default function ReviewPage() {
   return (
     <>
       <PageHeader
-        eyebrow="SPACED REPETITION"
+        eyebrow="间隔记忆"
         title="间隔复习"
         subtitle="先凭记忆回答，再翻面核对。诚实评分，系统会在遗忘发生前把卡片送回来。"
         actions={
@@ -255,7 +256,10 @@ export default function ReviewPage() {
                 aria-label="翻面查看答案"
               >
                 <span className="flashcard-kicker">
-                  <span style={{ color: current.stageColor }}>{current.stageTitle}</span>
+                  <span style={{ color: current.stageColor }}>
+                    {current.stageTitle}
+                    {current.isSupplement ? " · 问答沉淀" : ""}
+                  </span>
                   <em>第 {done + 1} 张 / 共 {deckTotal} 张</em>
                 </span>
                 <span className="flashcard-label">问题</span>
@@ -304,7 +308,7 @@ export default function ReviewPage() {
 
         <aside className="review-side">
           <section className="card review-summary">
-            <p className="eyebrow">TODAY</p>
+            <p className="eyebrow">今日进度</p>
             <h3>复习状态</h3>
             <div className="review-summary-grid">
               <div>
@@ -338,7 +342,7 @@ export default function ReviewPage() {
           </section>
 
           <section className="card review-next">
-            <Sparkles size={18} />
+            <Layers size={18} />
             <div>
               <strong>下一课</strong>
               <p>{data.next?.title || "全部课程已完成，去复习或探索知识流。"}</p>

@@ -11,7 +11,6 @@ import {
   Network,
   PlayCircle,
   RotateCcw,
-  Sparkles,
 } from "lucide-react";
 import { useApp } from "../store.jsx";
 import PageHeader from "../components/PageHeader.jsx";
@@ -92,6 +91,9 @@ function StageCard({ stage, index }) {
                       {completed ? <em className="status-pill green">已完成</em> : null}
                       {skipped ? <em className="status-pill gray">已跳过</em> : null}
                       {lesson.status === "started" ? <em className="status-pill blue">进行中</em> : null}
+                      {lesson.supplementCount > 0 ? (
+                        <em className="status-pill mint">+{lesson.supplementCount} 补充讲义</em>
+                      ) : null}
                       {lesson.dueCount > 0 ? <em className="status-pill amber">{lesson.dueCount} 张待复习</em> : null}
                     </span>
                     <small>{lesson.subtitle}</small>
@@ -102,7 +104,7 @@ function StageCard({ stage, index }) {
                       <Clock3 size={13} /> {lesson.duration} 分钟
                     </span>
                     <span>
-                      <Sparkles size={13} /> {lesson.quizCount} 题
+                      {lesson.quizCount} 题
                     </span>
                     {!locked ? <ArrowRight size={16} /> : null}
                   </span>
@@ -134,9 +136,9 @@ export default function PathPage() {
   return (
     <>
       <PageHeader
-        eyebrow="CURRICULUM · 6 STAGES"
-        title="学习路径"
-        subtitle="从建立 AI 世界观到独立完成作品。每阶段完成 70% 自动解锁下一阶段，也可以回到任何已完成课程复习。"
+        eyebrow="六阶课程体系"
+        title="课程目录"
+        subtitle="从建立基础认知到独立交付系统。每阶段完成 70% 自动解锁下一阶段，课内随时可向导师提问并将解答沉淀进讲义。"
         actions={
           <>
             <Link className="btn btn-secondary" to="/skills">
@@ -158,7 +160,7 @@ export default function PathPage() {
       <section className="path-overview card">
         <div className="path-overview-copy">
           <span className="path-badge">
-            <Sparkles size={15} /> 你的进度
+            <BookOpen size={14} /> 研习总览
           </span>
           <h2>
             {data.stats.covered} / {data.stats.totalLessons} 课已掌握
@@ -191,9 +193,9 @@ export default function PathPage() {
       </div>
 
       <div className="path-footer-note">
-        <Sparkles size={16} />
+        <BookOpen size={15} />
         <span>
-          学习建议：先看完课程，再做测验，最后用自己的话写一条笔记。24 小时后回来复习，记忆会更牢。
+          研习建议：阅读时遇到卡壳的地方，直接选中句子向随堂导师发问，读懂后点击「补充到本课内容」沉淀成自己的专属教材与复习卡。
         </span>
       </div>
     </>

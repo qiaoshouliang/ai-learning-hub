@@ -1,16 +1,24 @@
 const base = process.env.SMOKE_BASE || "http://localhost:3000";
 let cookie = "";
 
-async function get(path) {
+async function request(path, { method = "GET", body, headers = {} } = {}) {
   const response = await fetch(`${base}${path}`, {
-    headers: cookie ? { Cookie: cookie } : {},
+    method,
+    headers: {
+      ...(cookie ? { Cookie: cookie } : {}),
+      ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+      ...headers,
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
   const payload = await response.json();
-  if (!response.ok) throw new Error(`${path} → HTTP ${response.status}: ${JSON.stringify(payload)}`);
+  if (!response.ok) throw new Error(`${method} ${path} → HTTP ${response.status}: ${JSON.stringify(payload)}`);
   return payload;
 }
 
-const authStatus = await get("/api/auth/status");
+const authStatus = await request("/api/auth/status", {
+  headers: { Cookie: "malformed_cookie=%E0%A4%A; flag_without_equals" },
+});
 if (authStatus.required) {
   const code = process.env.ACCESS_CODE || "";
   if (!code) {
@@ -30,16 +38,30 @@ if (authStatus.required) {
   console.log("✓ 访问码登录");
 }
 
-const health = await get("/api/health");
-const state = await get("/api/state");
-const curriculum = await get("/api/curriculum");
+const health = await request("/api/health");
+const state = await request("/api/state");
+const curriculum = await request("/api/curriculum");
+const skills = await request("/api/skills");
+const intel = await request("/api/intel");
+const sources = await request("/api/sources");
+const feed = await request("/api/feed?limit=5");
+let singleItemOk = true;
+if (feed.items.length > 0) {
+  const single = await request(`/api/feed/${feed.items[0].id}`);
+  singleItemOk = single.id === feed.items[0].id;
+}
 
 const checks = [
   [health.ok === true, "健康检查"],
   [state.curriculum.totalLessons === 29, "29 节课程"],
   [state.path.length === 6, "6 个学习阶段"],
   [curriculum.stages.length === 6, "课程接口返回 6 个阶段"],
-  [state.feed.sources.length >= 6, "资讯源已配置"],
+  [skills.stats.total >= 131, `AI 技能树 (${skills.stats.total} 个节点，含运动视觉分支)`],
+  [sources.sources.length >= 15, `资讯源管理接口 (${sources.sources.length} 个来源)`],
+  [intel.watchlist.some((w) => w.id === "hudl-sportscode"), "竞品矩阵含 Hudl Sportscode"],
+  [intel.watchlist.some((w) => w.id === "stupa-tt"), "竞品矩阵含乒乓球 AI (STUPA / WTT)"],
+  [Array.isArray(intel.presets) && intel.presets.length >= 4, "体育科技行业预设模板已就绪"],
+  [singleItemOk, "单条资讯详情接口 (/api/feed/:id)"],
   [Boolean(state.profile.reminderTime), "提醒时间已设置"],
 ];
 
@@ -48,4 +70,6 @@ for (const [ok, label] of checks) {
 }
 
 if (checks.some(([ok]) => !ok)) process.exit(1);
-console.log(`\n全部通过。当前用户：${state.profile.name}，已完成 ${state.stats.completed} 课。`);
+console.log(
+  `\n全部通过。当前用户：${state.profile.name}，已完成 ${state.stats.completed} 课，竞品命中 ${intel.stats.matches} 条信号。`,
+);

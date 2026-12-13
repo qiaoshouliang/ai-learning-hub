@@ -244,8 +244,8 @@ export default function ProfilePage() {
   return (
     <>
       <PageHeader
-        eyebrow="YOUR SPACE"
-        title="我的学习"
+        eyebrow="学习档案"
+        title="我的研习"
         subtitle="看见积累，调整节奏，把学习变成可持续的系统。所有数据都保存在你自己的服务器上。"
         actions={
           <Link className="btn btn-secondary" to="/path">
@@ -258,7 +258,7 @@ export default function ProfilePage() {
         <div className="profile-identity">
           <span className="avatar xl">{data.profile.name.slice(0, 1)}</span>
           <div>
-            <p className="eyebrow">LEVEL {stats.level.level}</p>
+            <p className="eyebrow">等级 {stats.level.level}</p>
             <h2>{data.profile.name}</h2>
             <p>{data.profile.goal}</p>
             <div className="profile-chips">
@@ -340,8 +340,8 @@ export default function ProfilePage() {
           <section className="card heatmap-card">
             <div className="card-head">
               <div>
-                <p className="eyebrow">CONSISTENCY</p>
-                <h3>学习热力图</h3>
+                <p className="eyebrow">连续记录</p>
+                <h3>研习热力图</h3>
               </div>
               <span className="soft-meta">最近 12 周</span>
             </div>
@@ -381,8 +381,8 @@ export default function ProfilePage() {
           <section className="card badges-card">
             <div className="card-head">
               <div>
-                <p className="eyebrow">ACHIEVEMENTS</p>
-                <h3>学习徽章</h3>
+                <p className="eyebrow">阶段里程碑</p>
+                <h3>研习徽章</h3>
               </div>
               <span className="soft-meta">
                 {stats.earnedBadges} / {stats.badges.length}
@@ -410,8 +410,8 @@ export default function ProfilePage() {
           <section className="card settings-card">
             <div className="card-head">
               <div>
-                <p className="eyebrow">PREFERENCES</p>
-                <h3>学习设置</h3>
+                <p className="eyebrow">偏好配置</p>
+                <h3>研习设置</h3>
               </div>
             </div>
             <form onSubmit={saveSettings} className="settings-form">
@@ -494,7 +494,7 @@ export default function ProfilePage() {
                 <BellRing size={20} />
               </span>
               <div>
-                <p className="eyebrow">DAILY NUDGE</p>
+                <p className="eyebrow">每日督促</p>
                 <h3>学习提醒</h3>
               </div>
               <span className={`source-state ${pushState === "subscribed" ? "ok" : "off"}`}>
@@ -555,7 +555,7 @@ export default function ProfilePage() {
               <Smartphone size={21} />
             </span>
             <div>
-              <p className="eyebrow">APP MODE</p>
+              <p className="eyebrow">应用安装</p>
               <h3>{isStandalone ? "已作为应用运行" : "装到手机主屏幕"}</h3>
               <p>
                 {isStandalone
@@ -579,7 +579,7 @@ export default function ProfilePage() {
           <section className="card data-card">
             <div className="card-head compact">
               <div>
-                <p className="eyebrow">YOUR DATA</p>
+                <p className="eyebrow">本地存档</p>
                 <h3>数据与备份</h3>
               </div>
               <Info size={17} className="muted" />
@@ -604,8 +604,8 @@ export default function ProfilePage() {
           </section>
 
           <section className="card about-card">
-            <p className="eyebrow">ABOUT</p>
-            <h3>AI 学习工作台 v{data.version?.app || "1.1.0"}</h3>
+            <p className="eyebrow">系统信息</p>
+            <h3>AI 研习志 v{data.version?.app || "1.2.1"}</h3>
             <ul>
               <li>
                 <span>课程体系</span>

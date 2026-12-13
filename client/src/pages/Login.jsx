@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowRight, KeyRound, Loader2, Sparkles } from "lucide-react";
+import { ArrowRight, KeyRound, Loader2 } from "lucide-react";
 import { useApp } from "../store.jsx";
 
 export default function Login() {
@@ -26,11 +26,11 @@ export default function Login() {
     <div className="auth-screen">
       <div className="auth-orb" aria-hidden="true" />
       <form className="auth-card" onSubmit={submit}>
-        <div className="brand-mark large">
-          <Sparkles size={26} />
+        <div className="brand-mark large" aria-hidden="true">
+          研
         </div>
-        <p className="eyebrow">AI LEARNING HUB</p>
-        <h1>回到你的学习节奏</h1>
+        <p className="eyebrow">AI 研习志</p>
+        <h1>进入研习空间</h1>
         <p className="auth-sub">这个实例已开启访问码。输入后可在手机与电脑上继续学习。</p>
         <label className="field">
           <span>访问码</span>

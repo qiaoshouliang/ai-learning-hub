@@ -1,14 +1,15 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import {
   Brain,
   Flame,
   LayoutDashboard,
+  Moon,
   Network,
   Radar,
   Route,
   Rss,
-  Sparkles,
+  Sun,
   UserRound,
 } from "lucide-react";
 import { useApp } from "../store.jsx";
@@ -18,55 +19,81 @@ import UpdateBanner from "./UpdateBanner.jsx";
 
 const navItems = [
   { to: "/", label: "今日", icon: LayoutDashboard },
-  { to: "/path", label: "学习路径", icon: Route },
+  { to: "/path", label: "课程目录", icon: Route },
   { to: "/skills", label: "技能树", icon: Network },
   { to: "/feed", label: "知识流", icon: Rss },
-  { to: "/intel", label: "竞品", icon: Radar },
+  { to: "/intel", label: "竞品情报", icon: Radar },
   { to: "/review", label: "复习", icon: Brain },
   { to: "/profile", label: "我的", icon: UserRound },
 ];
 
+function initialTheme() {
+  try {
+    return localStorage.getItem("ai-study-theme") || "paper";
+  } catch {
+    return "paper";
+  }
+}
+
 export default function Layout() {
   const { data } = useApp();
   const location = useLocation();
+  const [theme, setTheme] = useState(initialTheme);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem("ai-study-theme", theme);
+    } catch {
+      // ignore storage restrictions
+    }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", theme === "ink" ? "#141311" : "#f4f0e8");
+  }, [theme]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });
     const titles = {
-      "/": "今日学习",
-      "/path": "学习路径",
-      "/skills": "AI 技能树",
+      "/": "今日研习",
+      "/path": "课程目录",
+      "/skills": "技能树",
       "/feed": "知识流",
-      "/intel": "竞品情报",
+      "/intel": "体育科技与竞品情报",
       "/review": "间隔复习",
-      "/profile": "我的学习",
+      "/profile": "研习档案",
     };
     if (titles[location.pathname]) {
-      document.title = `${titles[location.pathname]} · AI 学习工作台`;
+      document.title = `${titles[location.pathname]} · AI 研习志`;
     }
   }, [location.pathname]);
 
   const today = data?.stats?.today;
   const goalPercent = today?.progress || 0;
+  const toggleTheme = () => setTheme((current) => (current === "paper" ? "ink" : "paper"));
 
   return (
     <div className="app-shell">
-      <div className="ambient" aria-hidden="true">
-        <span className="ambient-blob blob-a" />
-        <span className="ambient-blob blob-b" />
-        <span className="ambient-grid" />
-      </div>
-
       <aside className="sidebar">
-        <NavLink to="/" className="brand">
-          <span className="brand-mark">
-            <Sparkles size={19} />
-          </span>
-          <span className="brand-copy">
-            <strong>AI 学习工作台</strong>
-            <small>Learn. Build. Repeat.</small>
-          </span>
-        </NavLink>
+        <div className="brand-row">
+          <NavLink to="/" className="brand">
+            <span className="brand-mark" aria-hidden="true">
+              研
+            </span>
+            <span className="brand-copy">
+              <strong>AI 研习志</strong>
+              <small>课程 · 答疑 · 情报</small>
+            </span>
+          </NavLink>
+          <button
+            type="button"
+            className="theme-toggle"
+            onClick={toggleTheme}
+            title={theme === "paper" ? "切换为夜读暖墨" : "切换为纸本浅色"}
+            aria-label="切换明暗主题"
+          >
+            {theme === "paper" ? <Moon size={15} /> : <Sun size={15} />}
+          </button>
+        </div>
 
         <nav className="side-nav" aria-label="主导航">
           {navItems.map(({ to, label, icon: Icon }) => (
@@ -76,7 +103,7 @@ export default function Layout() {
               end={to === "/"}
               className={({ isActive }) => cls("side-link", isActive && "active")}
             >
-              <Icon size={19} strokeWidth={1.8} />
+              <Icon size={17} strokeWidth={1.75} />
               <span>{label}</span>
               {to === "/review" && data?.stats?.dueReviews > 0 ? (
                 <em className="nav-badge">{data.stats.dueReviews}</em>
@@ -87,7 +114,7 @@ export default function Layout() {
 
         <div className="side-goal">
           <div className="side-goal-head">
-            <span>今日目标</span>
+            <span>今日研习进度</span>
             <strong>
               {today?.minutes || 0}/{today?.goal || 30} 分钟
             </strong>
@@ -97,7 +124,7 @@ export default function Layout() {
           </div>
           <div className="side-goal-meta">
             <span>
-              <Flame size={14} /> {data?.stats?.streak?.current || 0} 天连击
+              <Flame size={13} /> 连续 {data?.stats?.streak?.current || 0} 天
             </span>
             <span>Lv.{data?.stats?.level?.level || 1}</span>
           </div>
@@ -114,14 +141,22 @@ export default function Layout() {
 
       <header className="mobile-top">
         <NavLink to="/" className="mobile-brand">
-          <span className="brand-mark small">
-            <Sparkles size={16} />
+          <span className="brand-mark small" aria-hidden="true">
+            研
           </span>
-          <strong>AI 学习</strong>
+          <strong>AI 研习志</strong>
         </NavLink>
         <div className="mobile-top-right">
+          <button
+            type="button"
+            className="theme-toggle"
+            onClick={toggleTheme}
+            aria-label="切换明暗主题"
+          >
+            {theme === "paper" ? <Moon size={15} /> : <Sun size={15} />}
+          </button>
           <span className="flame-chip">
-            <Flame size={14} /> {data?.stats?.streak?.current || 0}
+            <Flame size={13} /> {data?.stats?.streak?.current || 0}
           </span>
           <NavLink to="/profile" className="avatar small">
             {(data?.profile?.name || "学").slice(0, 1)}
@@ -144,7 +179,7 @@ export default function Layout() {
             className={({ isActive }) => cls("bottom-link", isActive && "active")}
           >
             <span className="bottom-icon">
-              <Icon size={20} strokeWidth={1.9} />
+              <Icon size={19} strokeWidth={1.8} />
               {to === "/review" && data?.stats?.dueReviews > 0 ? (
                 <em className="nav-dot">{Math.min(9, data.stats.dueReviews)}</em>
               ) : null}

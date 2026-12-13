@@ -1,41 +1,55 @@
 import crypto from "node:crypto";
 
-const ACCESS_CODE = process.env.ACCESS_CODE || "";
 const COOKIE_NAME = "ai_learning_session";
 const attempts = new Map();
 
-function sessionToken() {
-  return crypto.createHmac("sha256", ACCESS_CODE).update("ai-learning-session-v1").digest("hex");
+function accessCode() {
+  return process.env.ACCESS_CODE || "";
+}
+
+function sessionToken(secret) {
+  return crypto.createHmac("sha256", secret).update("ai-learning-session-v1").digest("hex");
 }
 
 export function authRequired() {
-  return Boolean(ACCESS_CODE);
+  return Boolean(accessCode());
 }
 
-function parseCookies(header = "") {
-  return Object.fromEntries(
-    header
-      .split(";")
-      .map((part) => part.trim())
-      .filter(Boolean)
-      .map((part) => {
-        const index = part.indexOf("=");
-        return [part.slice(0, index), decodeURIComponent(part.slice(index + 1))];
-      }),
-  );
+function safeDecode(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+export function parseCookies(header = "") {
+  const cookies = {};
+  for (const rawPart of String(header || "").split(";")) {
+    const part = rawPart.trim();
+    if (!part) continue;
+    const index = part.indexOf("=");
+    if (index <= 0) continue;
+    cookies[part.slice(0, index).trim()] = safeDecode(part.slice(index + 1));
+  }
+  return cookies;
 }
 
 export function isAuthenticated(req) {
-  if (!ACCESS_CODE) return true;
+  const secret = accessCode();
+  if (!secret) return true;
   const token = parseCookies(req.headers.cookie || "")[COOKIE_NAME];
   if (!token) return false;
-  const expected = sessionToken();
-  if (token.length !== expected.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(token), Buffer.from(expected));
+  const expected = sessionToken(secret);
+  const tokenBuf = Buffer.from(token);
+  const expectedBuf = Buffer.from(expected);
+  if (tokenBuf.length !== expectedBuf.length) return false;
+  return crypto.timingSafeEqual(tokenBuf, expectedBuf);
 }
 
 export function login(req, res) {
-  if (!ACCESS_CODE) return res.json({ ok: true, required: false });
+  const secret = accessCode();
+  if (!secret) return res.json({ ok: true, required: false });
   const ip = req.ip || "unknown";
   const now = Date.now();
   const record = attempts.get(ip) || { count: 0, resetAt: now + 15 * 60 * 1000 };
@@ -47,10 +61,9 @@ export function login(req, res) {
     return res.status(429).json({ error: "尝试次数过多，请 15 分钟后再试" });
   }
   const code = String(req.body?.code || "");
-  const expected = ACCESS_CODE;
-  const valid =
-    code.length === expected.length &&
-    crypto.timingSafeEqual(Buffer.from(code), Buffer.from(expected));
+  const codeBuf = Buffer.from(code);
+  const expectedBuf = Buffer.from(secret);
+  const valid = codeBuf.length === expectedBuf.length && crypto.timingSafeEqual(codeBuf, expectedBuf);
   if (!valid) {
     record.count += 1;
     attempts.set(ip, record);
@@ -60,7 +73,7 @@ export function login(req, res) {
   const secure = req.secure || req.headers["x-forwarded-proto"] === "https";
   res.setHeader(
     "Set-Cookie",
-    `${COOKIE_NAME}=${sessionToken()}; HttpOnly; Path=/; Max-Age=2592000; SameSite=Lax${secure ? "; Secure" : ""}`,
+    `${COOKIE_NAME}=${sessionToken(secret)}; HttpOnly; Path=/; Max-Age=2592000; SameSite=Lax${secure ? "; Secure" : ""}`,
   );
   return res.json({ ok: true });
 }
@@ -71,7 +84,7 @@ export function logout(req, res) {
 }
 
 export function authGate(req, res, next) {
-  if (!ACCESS_CODE) return next();
+  if (!authRequired()) return next();
   if (req.path === "/auth/status" || req.path === "/auth/login" || req.path === "/health") {
     return next();
   }

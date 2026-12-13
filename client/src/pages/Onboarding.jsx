@@ -6,7 +6,6 @@ import {
   Check,
   Code2,
   Loader2,
-  Sparkles,
   Sprout,
   Target,
 } from "lucide-react";
@@ -93,11 +92,11 @@ export default function Onboarding() {
       </div>
       <div className="onboarding-wrap">
         <header className="onboarding-brand">
-          <span className="brand-mark">
-            <Sparkles size={19} />
+          <span className="brand-mark" aria-hidden="true">
+            研
           </span>
           <span>
-            <strong>AI 学习工作台</strong>
+            <strong>AI 研习志</strong>
             <small>从第一课，到第一个作品</small>
           </span>
         </header>
@@ -270,8 +269,8 @@ export default function Onboarding() {
               </button>
             ) : (
               <button type="button" className="btn btn-primary" disabled={saving} onClick={submit}>
-                {saving ? <Loader2 size={17} className="spin" /> : <Sparkles size={17} />}
-                {saving ? "生成计划中…" : "生成我的学习计划"}
+                {saving ? <Loader2 size={17} className="spin" /> : <Check size={17} />}
+                {saving ? "生成计划中…" : "生成我的研习计划"}
               </button>
             )}
           </footer>

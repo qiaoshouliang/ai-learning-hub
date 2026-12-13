@@ -5,12 +5,15 @@ import {
   Crosshair,
   Eye,
   EyeOff,
+  Filter,
+  Languages,
+  Layers,
   Loader2,
   Pencil,
   Plus,
   Radar,
   RefreshCw,
-  Sparkles,
+  FileText,
   Trash2,
   X,
 } from "lucide-react";
@@ -18,7 +21,7 @@ import { api, relativeTime } from "../api.js";
 import { useApp } from "../store.jsx";
 import PageHeader from "../components/PageHeader.jsx";
 
-const EMPTY_FORM = { name: "", category: "竞品", keywords: "", accounts: "" };
+const EMPTY_FORM = { name: "", category: "技战术视频分析", keywords: "", accounts: "" };
 
 function splitList(value) {
   return String(value || "")
@@ -28,7 +31,7 @@ function splitList(value) {
 }
 
 export default function IntelPage() {
-  const { notify, refresh } = useApp();
+  const { data: appData, notify, refresh } = useApp();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -38,6 +41,8 @@ export default function IntelPage() {
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [summaries, setSummaries] = useState({});
+  const [showOriginal, setShowOriginal] = useState({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -74,6 +79,30 @@ export default function IntelPage() {
     }
   }
 
+  async function applyPreset(preset, mode = "replace") {
+    if (
+      mode === "replace" &&
+      data?.watchlist?.length > 0 &&
+      !window.confirm(`确定切换为「${preset.name}」（共 ${preset.count} 项）吗？现有监控名单将被替换。`)
+    ) {
+      return;
+    }
+    setSaving(true);
+    try {
+      const result = await api("/api/intel/preset", {
+        method: "POST",
+        body: { presetId: preset.id, mode },
+      });
+      setData(result);
+      setFilter(null);
+      notify(mode === "merge" ? `已合并「${preset.name}」` : `已加载预设「${preset.name}」`);
+    } catch (requestError) {
+      notify(requestError.message, "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function refreshIntel() {
     setRefreshing(true);
     try {
@@ -82,13 +111,25 @@ export default function IntelPage() {
       notify(
         result.skipped
           ? result.reason || "刚刚已经同步过"
-          : `已同步 ${result.sourcesOk}/${result.sourcesTotal} 个来源，新增 ${result.newItems} 条`,
+          : `已同步 ${result.sourcesOk}/${result.sourcesTotal} 个可用源，抓取 ${result.newItems} 条`,
       );
       refresh({ silent: true });
     } catch (requestError) {
       notify(requestError.message, "error");
     } finally {
       setRefreshing(false);
+    }
+  }
+
+  async function summarize(item) {
+    setSummaries((current) => ({ ...current, [item.id]: { loading: true } }));
+    try {
+      const result = await api(`/api/feed/${item.id}/summarize`, { method: "POST", body: {} });
+      setSummaries((current) => ({ ...current, [item.id]: result }));
+      if (result.mode !== "ai") notify("已使用原文摘录；配置 AI_API_KEY 可生成中文分析", "info");
+    } catch (requestError) {
+      setSummaries((current) => ({ ...current, [item.id]: { error: requestError.message } }));
+      notify(requestError.message, "error");
     }
   }
 
@@ -102,7 +143,7 @@ export default function IntelPage() {
     setEditingId(entry.id);
     setForm({
       name: entry.name,
-      category: entry.category || "竞品",
+      category: entry.category || "技战术视频分析",
       keywords: (entry.keywords || []).join(", "),
       accounts: (entry.accounts || []).join(", "),
     });
@@ -160,7 +201,7 @@ export default function IntelPage() {
   if (loading && !data) {
     return (
       <div className="lesson-loading">
-        <Loader2 className="spin" size={24} /> 正在汇总竞品信号…
+        <Loader2 className="spin" size={24} /> 正在汇总体育科技与竞品信号…
       </div>
     );
   }
@@ -178,22 +219,24 @@ export default function IntelPage() {
     );
   }
 
-  const { stats, watchlist, matches, topics, note } = data;
+  const { stats, watchlist, presets = [], matches, topics, note } = data;
   const visibleMatches = matches.filter((item) => {
     if (!filter) return true;
     if (filter.type === "competitor") return item.competitors.includes(filter.value);
+    if (filter.type === "competitor-any") return item.competitors.length > 0;
     if (filter.type === "topic") return item.topics.includes(filter.value);
     return true;
   });
   const activeNames = Object.fromEntries(watchlist.map((entry) => [entry.id, entry]));
   const topicNames = Object.fromEntries(topics.map((topic) => [topic.id, topic.name]));
+  const aiEnabled = Boolean(appData?.ai?.enabled);
 
   return (
     <>
       <PageHeader
-        eyebrow="COMPETITIVE INTELLIGENCE"
-        title="竞品情报"
-        subtitle="把 X、行业媒体和论文里的竞品信号自动聚到一起。先默认放了一组图像识别行业名单，改成你公司的真实竞品即可。"
+        eyebrow="行业追踪矩阵"
+        title="体育科技与竞品情报"
+        subtitle="追踪技战术视频分析（Hudl Sportscode / Catapult / Dartfish）、乒乓球与球拍运动 AI、鹰眼多视角追踪以及运动视觉最新论文与开源进展。"
         actions={
           <>
             <button type="button" className="btn btn-secondary" onClick={startAdd}>
@@ -216,66 +259,98 @@ export default function IntelPage() {
           <small>个竞品正在监控</small>
         </div>
         <div className="intel-stat card">
+          <span className="intel-stat-icon amber">
+            <Filter size={18} />
+          </span>
+          <strong>{stats.competitorMatches ?? 0}</strong>
+          <small>条竞品直接命中</small>
+        </div>
+        <div className="intel-stat card">
           <span className="intel-stat-icon mint">
             <Radar size={18} />
           </span>
           <strong>{stats.matches}</strong>
-          <small>条相关动态</small>
-        </div>
-        <div className="intel-stat card">
-          <span className="intel-stat-icon amber">
-            <Sparkles size={18} />
-          </span>
-          <strong>{stats.todayMatches}</strong>
-          <small>条今日新增信号</small>
+          <small>条体育与视觉信号</small>
         </div>
         <div className="intel-stat card">
           <span className="intel-stat-icon violet">
             <RefreshCw size={18} />
           </span>
           <strong>{stats.lastFetched ? relativeTime(stats.lastFetched) : "未同步"}</strong>
-          <small>最近一次抓取</small>
+          <small>今日新增 {stats.todayMatches} 条</small>
         </div>
       </section>
 
       <section className="card intel-panel">
         <div className="intel-panel-head">
           <div>
-            <p className="eyebrow">WATCHLIST</p>
-            <h2>监控名单</h2>
+            <p className="eyebrow">监控对象</p>
+            <h2>竞品监控矩阵</h2>
           </div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={startAdd}>
-            <Plus size={14} /> 新增
-          </button>
+          <div className="intel-head-tools">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={startAdd}>
+              <Plus size={14} /> 自定义新增
+            </button>
+          </div>
         </div>
+
+        {presets.length > 0 ? (
+          <div className="intel-presets">
+            <span className="intel-presets-label">
+              <Layers size={13} /> 行业预设：
+            </span>
+            {presets.map((preset) => (
+              <div className="preset-pill-group" key={preset.id} title={preset.description}>
+                <button
+                  type="button"
+                  className="preset-pill"
+                  disabled={saving}
+                  onClick={() => applyPreset(preset, "replace")}
+                >
+                  {preset.name} <em>{preset.count}</em>
+                </button>
+                <button
+                  type="button"
+                  className="preset-merge"
+                  disabled={saving}
+                  title={`把「${preset.name}」补充合并到现有监控名单`}
+                  onClick={() => applyPreset(preset, "merge")}
+                >
+                  +合并
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : null}
+
         {editorOpen ? (
           <form className="intel-editor" onSubmit={submitEditor}>
             <div className="intel-editor-grid">
               <label>
-                <span>名称</span>
+                <span>竞品 / 产品名称</span>
                 <input
                   value={form.name}
                   onChange={(event) => setForm({ ...form, name: event.target.value })}
-                  placeholder="例如：商汤科技"
-                  maxLength={40}
+                  placeholder="例如：Hudl Sportscode / STUPA Analytics"
+                  maxLength={48}
                   autoFocus
                 />
               </label>
               <label>
-                <span>分类</span>
+                <span>赛道分类</span>
                 <input
                   value={form.category}
                   onChange={(event) => setForm({ ...form, category: event.target.value })}
-                  placeholder="计算机视觉 / 视觉产品"
+                  placeholder="技战术视频分析 / 乒乓球 AI / 鹰眼追踪"
                   maxLength={24}
                 />
               </label>
               <label className="wide">
-                <span>关键词（逗号分隔）</span>
+                <span>监控关键词（逗号分隔，英文自动按词边界精准匹配）</span>
                 <input
                   value={form.keywords}
                   onChange={(event) => setForm({ ...form, keywords: event.target.value })}
-                  placeholder="商汤, SenseTime, 日日新"
+                  placeholder="Sportscode, Hudl, tactical analysis, 乒乓球技战术, 落点分析"
                 />
               </label>
               <label className="wide">
@@ -283,7 +358,7 @@ export default function IntelPage() {
                 <input
                   value={form.accounts}
                   onChange={(event) => setForm({ ...form, accounts: event.target.value })}
-                  placeholder="SenseTime_AI"
+                  placeholder="Hudl, HudlAnalysis, WTTGlobal"
                 />
               </label>
             </div>
@@ -306,40 +381,53 @@ export default function IntelPage() {
             </div>
           </form>
         ) : null}
+
         <div className="watch-grid">
-          {watchlist.map((entry) => (
-            <article
-              key={entry.id}
-              className={`watch-card ${entry.enabled === false ? "paused" : ""}`}
-              style={{ "--watch-color": entry.color }}
-            >
-              <div className="watch-top">
-                <span className="watch-dot" />
-                <div>
-                  <strong>{entry.name}</strong>
-                  <small>{entry.category || "竞品"}</small>
+          {watchlist.map((entry) => {
+            const isFiltered = filter?.type === "competitor" && filter.value === entry.id;
+            return (
+              <article
+                key={entry.id}
+                className={`watch-card ${entry.enabled === false ? "paused" : ""} ${isFiltered ? "selected" : ""}`}
+                style={{ "--watch-color": entry.color }}
+              >
+                <div className="watch-top">
+                  <span className="watch-dot" />
+                  <div>
+                    <strong>{entry.name}</strong>
+                    <small>{entry.category || "竞品"}</small>
+                  </div>
+                  <button
+                    type="button"
+                    className={`watch-count-btn ${entry.mentions > 0 ? "has-hits" : ""}`}
+                    onClick={() =>
+                      setFilter(isFiltered ? null : { type: "competitor", value: entry.id })
+                    }
+                    title="点击只看该竞品命中动态"
+                  >
+                    {entry.mentions} 条
+                  </button>
                 </div>
-                <em>{entry.mentions}</em>
-              </div>
-              <p>{(entry.keywords || []).join(" · ") || "未设置关键词"}</p>
-              <div className="watch-actions">
-                <button type="button" onClick={() => toggleEntry(entry)} disabled={saving}>
-                  {entry.enabled === false ? <EyeOff size={13} /> : <Eye size={13} />}
-                  {entry.enabled === false ? "已暂停" : "监控中"}
-                </button>
-                <button type="button" onClick={() => startEdit(entry)}>
-                  <Pencil size={13} /> 编辑
-                </button>
-                <button type="button" className="danger" onClick={() => removeEntry(entry)}>
-                  <Trash2 size={13} />
-                </button>
-              </div>
-            </article>
-          ))}
+                <p>{(entry.keywords || []).join(" · ") || "未设置关键词"}</p>
+                <div className="watch-actions">
+                  <button type="button" onClick={() => toggleEntry(entry)} disabled={saving}>
+                    {entry.enabled === false ? <EyeOff size={13} /> : <Eye size={13} />}
+                    {entry.enabled === false ? "已暂停" : "监控中"}
+                  </button>
+                  <button type="button" onClick={() => startEdit(entry)}>
+                    <Pencil size={13} /> 编辑
+                  </button>
+                  <button type="button" className="danger" onClick={() => removeEntry(entry)}>
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </article>
+            );
+          })}
           {!watchlist.length ? (
             <div className="watch-empty">
               <Radar size={22} />
-              <p>还没有监控对象。添加公司名、产品名或 X 账号即可开始。</p>
+              <p>还没有监控对象。可点击上方「行业预设」一键加载体育科技与乒乓球竞品矩阵。</p>
             </div>
           ) : null}
         </div>
@@ -349,12 +437,22 @@ export default function IntelPage() {
       <section className="card intel-panel">
         <div className="intel-panel-head">
           <div>
-            <p className="eyebrow">VISION & INDUSTRY HEAT</p>
-            <h2>图像识别技术热</h2>
+            <p className="eyebrow">技术方向</p>
+            <h2>体育科技与运动视觉热点</h2>
           </div>
-          <span className="soft-meta">点击主题筛选动态</span>
+          <span className="soft-meta">点击主题或竞品标签筛选信号</span>
         </div>
         <div className="topic-cloud">
+          <button
+            type="button"
+            className={`topic-chip ${filter?.type === "competitor-any" ? "active" : ""}`}
+            onClick={() =>
+              setFilter(filter?.type === "competitor-any" ? null : { type: "competitor-any" })
+            }
+          >
+            竞品直接提及
+            <em>{stats.competitorMatches ?? 0}</em>
+          </button>
           {topics.map((topic) => (
             <button
               key={topic.id}
@@ -378,8 +476,8 @@ export default function IntelPage() {
       <section className="card intel-feed">
         <div className="intel-panel-head">
           <div>
-            <p className="eyebrow">SIGNALS</p>
-            <h2>最新动态</h2>
+            <p className="eyebrow">命中记录</p>
+            <h2>最新情报信号</h2>
           </div>
           {filter ? (
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFilter(null)}>
@@ -391,57 +489,99 @@ export default function IntelPage() {
           <div className="intel-filter-note">
             正在筛选：
             <strong>
-              {filter.type === "topic" ? topicNames[filter.value] : activeNames[filter.value]?.name}
+              {filter.type === "topic"
+                ? topicNames[filter.value]
+                : filter.type === "competitor-any"
+                  ? "所有竞品直接提及"
+                  : activeNames[filter.value]?.name}
             </strong>
             ・{visibleMatches.length} 条
           </div>
         ) : null}
         <div className="intel-list">
-          {visibleMatches.map((item) => (
-            <article key={item.id} className="intel-item">
-              <div className="intel-item-top">
-                <span className="intel-source" style={{ "--source-color": item.sourceColor || "#38bdf8" }}>
-                  {item.sourceName}
-                </span>
-                <span className="soft-meta">{relativeTime(item.publishedAt)}</span>
-              </div>
-              <h3>{item.title}</h3>
-              {item.summary ? <p>{item.summary.slice(0, 220)}{item.summary.length > 220 ? "…" : ""}</p> : null}
-              <div className="intel-item-foot">
-                <div className="intel-tags">
-                  {item.competitors.map((id) => (
-                    <button
-                      key={id}
-                      type="button"
-                      className="intel-tag competitor"
-                      onClick={() => setFilter({ type: "competitor", value: id })}
-                    >
-                      {activeNames[id]?.name || id}
-                    </button>
-                  ))}
-                  {item.topics.map((id) => (
-                    <button
-                      key={id}
-                      type="button"
-                      className="intel-tag"
-                      onClick={() => setFilter({ type: "topic", value: id })}
-                    >
-                      {topicNames[id] || id}
-                    </button>
-                  ))}
+          {visibleMatches.map((item) => {
+            const summaryState = summaries[item.id];
+            const rawMode = Boolean(showOriginal[item.id]);
+            const displayTitle = rawMode && item.originalTitle ? item.originalTitle : item.title;
+            const baseSummary = rawMode && item.originalSummary ? item.originalSummary : item.summary;
+            const shownSummary = summaryState?.text || item.summaryText || baseSummary;
+            const isAiSummary = summaryState?.mode === "ai" || item.summaryMode === "ai";
+            return (
+              <article key={item.id} className="intel-item">
+                <div className="intel-item-top">
+                  <span className="intel-source" style={{ "--source-color": item.sourceColor || "#38bdf8" }}>
+                    {item.sourceName}
+                  </span>
+                  <span className="soft-meta">{relativeTime(item.publishedAt)}</span>
                 </div>
-                {item.link ? (
-                  <a href={item.link} target="_blank" rel="noreferrer noopener">
-                    查看原文 <ArrowUpRight size={13} />
-                  </a>
+                <h3>{displayTitle}</h3>
+                {shownSummary ? (
+                  <p className={isAiSummary ? "intel-summary-ai" : ""}>
+                    {isAiSummary || shownSummary.length <= 240
+                      ? shownSummary
+                      : `${shownSummary.slice(0, 240)}…`}
+                  </p>
                 ) : null}
-              </div>
-            </article>
-          ))}
+                {summaryState?.error ? <p className="form-error">{summaryState.error}</p> : null}
+                <div className="intel-item-foot">
+                  <div className="intel-tags">
+                    {item.competitors.map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className="intel-tag competitor"
+                        onClick={() => setFilter({ type: "competitor", value: id })}
+                      >
+                        {activeNames[id]?.name || id}
+                      </button>
+                    ))}
+                    {item.topics.map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className="intel-tag"
+                        onClick={() => setFilter({ type: "topic", value: id })}
+                      >
+                        {topicNames[id] || id}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="intel-item-actions">
+                    {item.translated && (item.originalTitle || item.originalSummary) ? (
+                      <button
+                        type="button"
+                        className="ghost-action"
+                        onClick={() =>
+                          setShowOriginal((current) => ({ ...current, [item.id]: !current[item.id] }))
+                        }
+                      >
+                        <Languages size={13} />
+                        {rawMode ? "看中文" : "看原文"}
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="ghost-action"
+                      onClick={() => summarize(item)}
+                      disabled={summaryState?.loading}
+                    >
+                      {summaryState?.loading ? <Loader2 size={13} className="spin" /> : <FileText size={13} />}
+                      {aiEnabled ? "深度解读" : "提取摘要"}
+                    </button>
+                    {item.link ? (
+                      <a href={item.link} target="_blank" rel="noreferrer noopener">
+                        查看原文 <ArrowUpRight size={13} />
+                      </a>
+                    ) : null}
+                  </div>
+                </div>
+              </article>
+            );
+          })}
           {!visibleMatches.length ? (
             <div className="watch-empty">
               <Radar size={22} />
-              <p>暂时没有命中。点「同步最新动态」后再看看，或减少关键词限制。</p>
+              <p>暂时没有命中信号。点击右上角「同步最新动态」拉取最新体育科技与运动视觉动态。</p>
             </div>
           ) : null}
         </div>

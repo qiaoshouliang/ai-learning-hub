@@ -6,11 +6,14 @@ import {
   ChevronDown,
   CircleAlert,
   Clock3,
+  Languages,
   Loader2,
+  Plus,
   RefreshCw,
+  RotateCcw,
   Rss,
   Search,
-  Sparkles,
+  FileText,
   X,
 } from "lucide-react";
 import { api, relativeTime } from "../api.js";
@@ -18,12 +21,15 @@ import { useApp } from "../store.jsx";
 import PageHeader from "../components/PageHeader.jsx";
 
 const CATEGORY_TONE = {
+  体育科技: "amber",
   模型发布: "mint",
   研究论文: "violet",
   产品工具: "blue",
   教程观点: "amber",
   行业动态: "pink",
 };
+
+const EMPTY_SOURCE = { name: "", kind: "rss", url: "", repo: "" };
 
 export default function FeedPage() {
   const { data, refresh, notify } = useApp();
@@ -38,12 +44,18 @@ export default function FeedPage() {
   const [limit, setLimit] = useState(60);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [savingSources, setSavingSources] = useState(false);
+  const [addingSource, setAddingSource] = useState(false);
+  const [sourceForm, setSourceForm] = useState(EMPTY_SOURCE);
   const [total, setTotal] = useState(0);
   const [lastFetched, setLastFetched] = useState(data.feed.lastFetched);
   const [error, setError] = useState("");
   const [sourcePanel, setSourcePanel] = useState(false);
   const [summaries, setSummaries] = useState({});
   const [showAllSources, setShowAllSources] = useState(false);
+  const [translation, setTranslation] = useState(data.feed.translation || null);
+  const [translatingManual, setTranslatingManual] = useState(false);
+  const [showOriginal, setShowOriginal] = useState({});
   const searchTimer = useRef(null);
 
   useEffect(() => {
@@ -52,31 +64,62 @@ export default function FeedPage() {
     return () => clearTimeout(searchTimer.current);
   }, [search]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const params = new URLSearchParams({ limit: String(limit) });
-      if (category) params.set("category", category);
-      if (source) params.set("source", source);
-      if (savedOnly) params.set("saved", "1");
-      if (debouncedSearch) params.set("q", debouncedSearch);
-      const result = await api(`/api/feed?${params}`);
-      setItems(result.items);
-      setSources(result.sources);
-      setCategories(result.categories);
-      setTotal(result.total);
-      setLastFetched(result.lastFetched);
-    } catch (requestError) {
-      setError(requestError.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [category, source, savedOnly, debouncedSearch, limit]);
+  const load = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!silent) setLoading(true);
+      setError("");
+      try {
+        const params = new URLSearchParams({ limit: String(limit) });
+        if (category) params.set("category", category);
+        if (source) params.set("source", source);
+        if (savedOnly) params.set("saved", "1");
+        if (debouncedSearch) params.set("q", debouncedSearch);
+        const result = await api(`/api/feed?${params}`);
+        setItems(result.items);
+        setSources(result.sources);
+        setCategories(result.categories);
+        setTotal(result.total);
+        setLastFetched(result.lastFetched);
+        if (result.translation) setTranslation(result.translation);
+      } catch (requestError) {
+        if (!silent) setError(requestError.message);
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [category, source, savedOnly, debouncedSearch, limit],
+  );
 
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (!translation?.translating) return undefined;
+    const timer = setInterval(() => {
+      load({ silent: true });
+    }, 4500);
+    return () => clearInterval(timer);
+  }, [translation?.translating, load]);
+
+  async function triggerTranslate() {
+    setTranslatingManual(true);
+    try {
+      const result = await api("/api/feed/translate", { method: "POST", body: {} });
+      if (result.translation) setTranslation(result.translation);
+      await load({ silent: true });
+      await refresh({ silent: true });
+      notify(
+        result.translation?.pending > 0
+          ? `已翻译 ${result.translatedNow || 0} 条，剩余 ${result.translation.pending} 条后台继续汉化中`
+          : "知识流内容已全部翻译为中文",
+      );
+    } catch (requestError) {
+      notify(requestError.message, "error");
+    } finally {
+      setTranslatingManual(false);
+    }
+  }
 
   async function refreshFeed() {
     setRefreshing(true);
@@ -85,7 +128,7 @@ export default function FeedPage() {
       if (result.skipped) {
         notify(result.reason || "刚刚已经刷新过", "info");
       } else {
-        notify(`已同步 ${result.sourcesOk}/${result.sourcesTotal} 个来源，新增 ${result.newItems} 条`);
+        notify(`已同步 ${result.sourcesOk}/${result.sourcesTotal} 个可用来源，抓取 ${result.newItems} 条`);
       }
       await load();
       await refresh({ silent: true });
@@ -93,6 +136,79 @@ export default function FeedPage() {
       notify(requestError.message, "error");
     } finally {
       setRefreshing(false);
+    }
+  }
+
+  async function toggleSourceEnabled(target) {
+    if (savingSources) return;
+    setSavingSources(true);
+    try {
+      const next = sources.map((entry) =>
+        entry.id === target.id ? { ...entry, enabled: !entry.enabled } : entry,
+      );
+      const result = await api("/api/sources", { method: "PUT", body: { sources: next } });
+      setSources(result.sources);
+      notify(target.enabled ? `已关闭「${target.name}」` : `已启用「${target.name}」`);
+      refresh({ silent: true });
+    } catch (requestError) {
+      notify(requestError.message, "error");
+    } finally {
+      setSavingSources(false);
+    }
+  }
+
+  async function submitNewSource(event) {
+    event.preventDefault();
+    const name = sourceForm.name.trim();
+    if (!name) {
+      notify("请填写来源名称", "error");
+      return;
+    }
+    if (sourceForm.kind === "rss" && !/^https?:\/\//i.test(sourceForm.url.trim())) {
+      notify("请填写以 http:// 或 https:// 开头的 RSS 地址", "error");
+      return;
+    }
+    if (sourceForm.kind === "github" && !/^[\w.-]+\/[\w.-]+$/.test(sourceForm.repo.trim())) {
+      notify("GitHub 仓库格式应为 owner/repo", "error");
+      return;
+    }
+    setSavingSources(true);
+    try {
+      const next = [
+        ...sources,
+        {
+          name,
+          kind: sourceForm.kind,
+          url: sourceForm.url.trim(),
+          repo: sourceForm.repo.trim(),
+          color: "#38bdf8",
+          enabled: true,
+        },
+      ];
+      const result = await api("/api/sources", { method: "PUT", body: { sources: next } });
+      setSources(result.sources);
+      setSourceForm(EMPTY_SOURCE);
+      setAddingSource(false);
+      setShowAllSources(true);
+      notify(`已添加来源「${name}」，点击刷新资讯即可拉取`);
+    } catch (requestError) {
+      notify(requestError.message, "error");
+    } finally {
+      setSavingSources(false);
+    }
+  }
+
+  async function restoreDefaultSources() {
+    if (!window.confirm("确定恢复默认订阅来源列表吗？")) return;
+    setSavingSources(true);
+    try {
+      const result = await api("/api/sources/reset", { method: "POST", body: {} });
+      setSources(result.sources);
+      notify("已恢复默认订阅来源");
+    } catch (requestError) {
+      notify(requestError.message, "error");
+    } finally {
+      setSavingSources(false);
     }
   }
 
@@ -124,22 +240,42 @@ export default function FeedPage() {
     }
   }
 
-  const failedSources = sources.filter((entry) => entry.enabled && !entry.ok);
+  const failedSources = sources.filter(
+    (entry) => entry.enabled && !entry.ok && !entry.skipped && entry.lastRun,
+  );
   const activeSources = sources.filter((entry) => entry.enabled);
-  const savedCount = items.filter((item) => item.saved).length;
   const hasFilters = Boolean(category || source || savedOnly || search);
 
   return (
     <>
       <PageHeader
-        eyebrow="SIGNAL · X & AI INDUSTRY"
+        eyebrow="行业与论文动态"
         title="知识流"
-        subtitle="把信息变成认知，而不是把收藏夹变成墓地。看到值得的内容，收藏、总结，再用自己的话记下来。"
+        subtitle="聚合前沿大模型、计算机视觉、体育科技与乒乓球技战术论文，英文内容自动翻译为简体中文。"
         actions={
-          <button className="btn btn-primary" type="button" onClick={refreshFeed} disabled={refreshing}>
-            {refreshing ? <Loader2 size={16} className="spin" /> : <RefreshCw size={16} />}
-            {refreshing ? "同步中…" : "刷新资讯"}
-          </button>
+          <>
+            {translation?.enabled && translation?.pending > 0 ? (
+              <button
+                className="btn btn-secondary"
+                type="button"
+                onClick={triggerTranslate}
+                disabled={translatingManual || translation?.translating}
+              >
+                {translatingManual || translation?.translating ? (
+                  <Loader2 size={15} className="spin" />
+                ) : (
+                  <Languages size={15} />
+                )}
+                {translation?.translating
+                  ? `自动汉化中（余 ${translation.pending}）`
+                  : `翻译未汉化（${translation.pending}）`}
+              </button>
+            ) : null}
+            <button className="btn btn-primary" type="button" onClick={refreshFeed} disabled={refreshing}>
+              {refreshing ? <Loader2 size={16} className="spin" /> : <RefreshCw size={16} />}
+              {refreshing ? "同步中…" : "刷新资讯"}
+            </button>
+          </>
         }
       />
 
@@ -173,11 +309,25 @@ export default function FeedPage() {
         </div>
         <div className="feed-meta-item">
           <span className="feed-meta-icon violet">
-            <Sparkles size={17} />
+            <Languages size={17} />
           </span>
           <div>
-            <strong>{data.ai.enabled ? "AI 已配置" : "规则模式"}</strong>
-            <small>{data.ai.enabled ? data.ai.model : "配置后可中文解读"}</small>
+            <strong>
+              {!translation?.enabled
+                ? "未开启自动翻译"
+                : translation.translating
+                  ? `汉化中 ${translation.translated}/${translation.totalForeign}`
+                  : translation.pending === 0
+                    ? "全中文已就绪"
+                    : `已汉化 ${translation.translated}/${translation.totalForeign}`}
+            </strong>
+            <small>
+              {translation?.enabled
+                ? translation.translating
+                  ? "后台自动翻译并实时刷新"
+                  : `由 ${data.ai.model || "AI"} 自动译为中文`
+                : "配置 AI_API_KEY 后自动翻译"}
+            </small>
           </div>
         </div>
       </section>
@@ -187,12 +337,8 @@ export default function FeedPage() {
           <button type="button" className="source-alert-main" onClick={() => setSourcePanel(!sourcePanel)}>
             <CircleAlert size={17} />
             <span>
-              <strong>{failedSources.length} 个资讯来源暂时不可用</strong>
-              <small>
-                {failedSources.some((entry) => entry.kind === "x")
-                  ? "X 官方 API 需要密钥；公共 RSSHub 经常被限流。"
-                  : "来源可能暂时超时，其余来源不受影响。"}
-              </small>
+              <strong>{failedSources.length} 个资讯来源暂时连接超时</strong>
+              <small>单个来源失败不影响其余来源，可在右侧订阅来源中点击关闭。</small>
             </span>
             <ChevronDown size={17} className={sourcePanel ? "open" : ""} />
           </button>
@@ -206,10 +352,6 @@ export default function FeedPage() {
                   {entry.hint ? <small>{entry.hint}</small> : null}
                 </div>
               ))}
-              <div className="source-tip">
-                想稳定获取 X 内容：在服务器的 .env 中配置 X_BEARER_TOKEN（X API v2），或部署自己的
-                RSSHub 并设置 RSSHUB_BASE。具体步骤见项目 README。
-              </div>
             </div>
           ) : null}
         </section>
@@ -241,7 +383,7 @@ export default function FeedPage() {
             <input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="搜索标题、摘要或来源…"
+              placeholder="搜索标题、摘要或来源（如 Sportscode、table tennis、pose）…"
             />
             {search ? (
               <button type="button" onClick={() => setSearch("")} aria-label="清空搜索">
@@ -308,7 +450,7 @@ export default function FeedPage() {
                   ? "在资讯卡片上点击收藏，稍后在这里集中阅读。"
                   : hasFilters
                     ? "换个关键词或清除筛选试试。"
-                    : "点击右上角刷新，从 OpenAI、DeepMind、arXiv 等来源拉取最新动态。"}
+                    : "点击右上角刷新，从 SportsPro、arXiv、OpenAI、DeepMind 等来源拉取最新动态。"}
               </p>
               {hasFilters ? (
                 <button
@@ -329,7 +471,10 @@ export default function FeedPage() {
 
           {items.map((item) => {
             const summaryState = summaries[item.id];
-            const shownSummary = summaryState?.text || item.summaryText || item.summary;
+            const rawMode = Boolean(showOriginal[item.id]);
+            const displayTitle = rawMode && item.originalTitle ? item.originalTitle : item.title;
+            const baseSummary = rawMode && item.originalSummary ? item.originalSummary : item.summary;
+            const shownSummary = summaryState?.text || item.summaryText || baseSummary;
             return (
               <article className="feed-card card" key={item.id}>
                 <div className="feed-card-head">
@@ -338,6 +483,9 @@ export default function FeedPage() {
                     {item.sourceName}
                   </span>
                   <span className={`status-pill ${CATEGORY_TONE[item.category] || "gray"}`}>{item.category}</span>
+                  {item.translated ? (
+                    <span className="status-pill mint">{rawMode ? "英文原文" : "中文译文"}</span>
+                  ) : null}
                   <span className="soft-meta">
                     <Clock3 size={12} /> {relativeTime(item.publishedAt)}
                   </span>
@@ -348,14 +496,11 @@ export default function FeedPage() {
                   ) : null}
                 </div>
                 <a href={item.link} target="_blank" rel="noreferrer noopener" className="feed-title">
-                  {item.title}
+                  {displayTitle}
                   <ArrowUpRight size={17} />
                 </a>
                 {shownSummary ? (
                   <p className={`feed-summary ${summaryState?.mode === "ai" || item.summaryMode === "ai" ? "ai" : ""}`}>
-                    {summaryState?.mode === "ai" || item.summaryMode === "ai" ? (
-                      <Sparkles size={14} className="inline-spark" />
-                    ) : null}
                     {shownSummary}
                   </p>
                 ) : null}
@@ -373,9 +518,21 @@ export default function FeedPage() {
                     disabled={summaryState?.loading}
                     title={data.ai.enabled ? "用 AI 生成中文解读" : "未配置 AI，将显示原文摘录"}
                   >
-                    {summaryState?.loading ? <Loader2 size={15} className="spin" /> : <Sparkles size={15} />}
-                    {data.ai.enabled ? "AI 解读" : "提取摘要"}
+                    {summaryState?.loading ? <Loader2 size={15} className="spin" /> : <FileText size={15} />}
+                    {data.ai.enabled ? "深度解读" : "提取摘要"}
                   </button>
+                  {item.translated && (item.originalTitle || item.originalSummary) ? (
+                    <button
+                      type="button"
+                      className={`ghost-action ${rawMode ? "saved" : ""}`}
+                      onClick={() =>
+                        setShowOriginal((current) => ({ ...current, [item.id]: !current[item.id] }))
+                      }
+                    >
+                      <Languages size={15} />
+                      {rawMode ? "看中文" : "看原文"}
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     className={`ghost-action ${item.saved ? "saved" : ""}`}
@@ -397,7 +554,7 @@ export default function FeedPage() {
             );
           })}
 
-          {!loading && items.length > 0 && !debouncedSearch && !savedOnly && limit < 300 ? (
+          {!loading && items.length > 0 && !debouncedSearch && !savedOnly && limit < 360 ? (
             <button type="button" className="load-more" onClick={() => setLimit(limit + 60)}>
               加载更多资讯
             </button>
@@ -408,52 +565,149 @@ export default function FeedPage() {
           <section className="card source-card">
             <div className="card-head compact">
               <div>
-                <p className="eyebrow">SOURCES</p>
+                <p className="eyebrow">数据源管理</p>
                 <h3>订阅来源</h3>
               </div>
-              <span className="soft-meta">{activeSources.length} 个</span>
+              <div className="source-head-actions">
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title="添加自定义 RSS / GitHub 来源"
+                  onClick={() => setAddingSource((value) => !value)}
+                >
+                  <Plus size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title="恢复默认来源"
+                  onClick={restoreDefaultSources}
+                  disabled={savingSources}
+                >
+                  <RotateCcw size={14} />
+                </button>
+              </div>
             </div>
-            <div className="source-list">
-              {(showAllSources ? sources : sources.slice(0, 6)).map((entry) => (
-                <div className="source-row" key={entry.id}>
-                  <span className="source-dot" style={{ background: entry.color }} />
-                  <span className="source-name">
-                    <strong>{entry.name}</strong>
-                    <small>
-                      {entry.kind === "x" ? "X / Twitter" : entry.kind === "rsshub" ? "RSSHub" : "RSS"}
-                      {entry.ok ? ` · ${entry.count} 条` : ""}
-                    </small>
-                  </span>
-                  <span className={`source-state ${entry.ok ? "ok" : entry.enabled ? "fail" : "off"}`}>
-                    {entry.ok ? "正常" : entry.enabled ? "失败" : "关闭"}
-                  </span>
+
+            {addingSource ? (
+              <form className="source-add-form" onSubmit={submitNewSource}>
+                <input
+                  className="text-input"
+                  value={sourceForm.name}
+                  onChange={(event) => setSourceForm({ ...sourceForm, name: event.target.value })}
+                  placeholder="来源名称（如：乒乓世界 RSS）"
+                  maxLength={40}
+                />
+                <select
+                  className="text-input"
+                  value={sourceForm.kind}
+                  onChange={(event) => setSourceForm({ ...sourceForm, kind: event.target.value })}
+                >
+                  <option value="rss">RSS / Atom 订阅链接</option>
+                  <option value="github">GitHub Releases (owner/repo)</option>
+                </select>
+                {sourceForm.kind === "rss" ? (
+                  <input
+                    className="text-input"
+                    value={sourceForm.url}
+                    onChange={(event) => setSourceForm({ ...sourceForm, url: event.target.value })}
+                    placeholder="https://example.com/feed.xml"
+                  />
+                ) : (
+                  <input
+                    className="text-input"
+                    value={sourceForm.repo}
+                    onChange={(event) => setSourceForm({ ...sourceForm, repo: event.target.value })}
+                    placeholder="open-mmlab/mmpose"
+                  />
+                )}
+                <div className="source-add-actions">
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAddingSource(false)}>
+                    取消
+                  </button>
+                  <button type="submit" className="btn btn-primary btn-sm" disabled={savingSources}>
+                    添加
+                  </button>
                 </div>
-              ))}
+              </form>
+            ) : null}
+
+            <div className="source-list">
+              {(showAllSources ? sources : sources.slice(0, 8)).map((entry) => {
+                const stateClass = !entry.enabled
+                  ? "off"
+                  : entry.ok
+                    ? "ok"
+                    : entry.skipped
+                      ? "off"
+                      : entry.lastRun
+                        ? "fail"
+                        : "off";
+                const stateLabel = !entry.enabled
+                  ? "已关"
+                  : entry.ok
+                    ? "正常"
+                    : entry.skipped
+                      ? "待配密钥"
+                      : entry.lastRun
+                        ? "失败"
+                        : "待同步";
+                return (
+                  <div className="source-row" key={entry.id}>
+                    <span className="source-dot" style={{ background: entry.color }} />
+                    <span className="source-name">
+                      <strong>{entry.name}</strong>
+                      <small>
+                        {entry.kind === "x"
+                          ? "X API"
+                          : entry.kind === "rsshub"
+                            ? "RSSHub"
+                            : entry.kind === "github"
+                              ? "GitHub"
+                              : "RSS"}
+                        {entry.ok ? ` · ${entry.count} 条` : entry.hint ? ` · ${entry.hint}` : ""}
+                      </small>
+                    </span>
+                    <button
+                      type="button"
+                      className={`source-state source-toggle-btn ${stateClass}`}
+                      onClick={() => toggleSourceEnabled(entry)}
+                      disabled={savingSources}
+                      title={entry.enabled ? "点击暂停该来源" : "点击启用该来源"}
+                    >
+                      {stateLabel}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
-            {sources.length > 6 ? (
-              <button type="button" className="text-link source-expand" onClick={() => setShowAllSources(!showAllSources)}>
-                {showAllSources ? "收起" : `查看全部 ${sources.length} 个`}
+            {sources.length > 8 ? (
+              <button
+                type="button"
+                className="text-link source-expand"
+                onClick={() => setShowAllSources(!showAllSources)}
+              >
+                {showAllSources ? "收起" : `查看全部 ${sources.length} 个（点击右侧状态可启停）`}
               </button>
             ) : null}
           </section>
 
           <section className="card info-card">
-            <Sparkles size={20} />
-            <h3>把资讯变成知识</h3>
+            <FileText size={19} />
+            <h3>把资讯变成认知</h3>
             <ol>
-              <li>先读标题和摘要，判断是否与你的目标相关。</li>
-              <li>值得深入的内容，点「AI 解读」并收藏。</li>
-              <li>用一句话写下「这和我有什么关系」。</li>
-              <li>每月回看收藏，把重复出现的主题变成学习方向。</li>
+              <li>先读标题和摘要，判断是否与你的产品或技术目标相关。</li>
+              <li>值得深入的论文或竞品动态，点「AI 解读」并收藏。</li>
+              <li>去「竞品情报」页按 Sportscode、乒乓球、姿态追踪等维度集中复盘。</li>
             </ol>
           </section>
 
           {!data.ai.enabled ? (
             <section className="card config-card">
-              <p className="eyebrow">OPTIONAL</p>
-              <h3>开启 AI 中文解读</h3>
+              <p className="eyebrow">可选配置</p>
+              <h3>开启中文解读</h3>
               <p>
-                在服务器 `.env` 中配置 `AI_API_KEY`、`AI_BASE_URL` 与 `AI_MODEL`，重启后可生成中文摘要与每日简报。
+                在 `.env` 中配置 `AI_API_KEY`、`AI_BASE_URL` 与 `AI_MODEL`，重启后可一键生成中文摘要与每日简报。
               </p>
             </section>
           ) : null}

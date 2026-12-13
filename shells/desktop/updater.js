@@ -4,10 +4,12 @@ const { Readable, Transform } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 const { app, dialog, net, shell } = require("electron");
 
-const APP_URL = process.env.AI_LEARNING_URL || "https://59-110-26-127.sslip.io";
+const DEFAULT_APP_URL = process.env.AI_LEARNING_URL || "https://59-110-26-127.sslip.io";
+const MIRROR_ORIGIN = "https://59-110-26-127.sslip.io";
 const CHECK_INTERVAL = 24 * 60 * 60 * 1000;
 
 let mainWindow = null;
+let resolveAppUrl = () => DEFAULT_APP_URL;
 
 function compareVersions(left, right) {
   const a = String(left || "0").split(/[.+-]/).map((part) => Number.parseInt(part, 10) || 0);
@@ -42,7 +44,7 @@ function writeState(next) {
 }
 
 async function fetchVersion() {
-  const url = new URL("/api/version", APP_URL);
+  const url = new URL("/api/version", resolveAppUrl());
   url.searchParams.set("refresh", "1");
   const response = await net.fetch(url.toString(), {
     headers: { "Cache-Control": "no-cache" },
@@ -59,15 +61,29 @@ function plainNotes(value) {
     .slice(0, 700);
 }
 
-async function downloadAndOpen(asset, version, arch) {
-  const target = path.join(app.getPath("downloads"), `AI-Learning-${version}-${arch}.dmg`);
-  let response;
-  try {
-    response = await net.fetch(asset.url);
-  } catch (error) {
-    throw new Error(`无法连接下载地址：${error.message}`);
+async function openDownloadResponse(candidates) {
+  let lastError = null;
+  for (const candidateUrl of candidates) {
+    try {
+      const response = await net.fetch(candidateUrl);
+      if (response.ok && response.body) return response;
+      lastError = new Error(`HTTP ${response.status} (${candidateUrl})`);
+    } catch (error) {
+      lastError = error;
+    }
   }
-  if (!response.ok || !response.body) throw new Error(`下载失败：HTTP ${response.status}`);
+  throw new Error(`无法连接下载地址：${lastError?.message || "未知网络错误"}`);
+}
+
+async function downloadAndOpen(asset, version, arch) {
+  const filename = `AI-Learning-${version}-${arch}.dmg`;
+  const target = path.join(app.getPath("downloads"), filename);
+  const candidates = [
+    `${MIRROR_ORIGIN}/downloads/${filename}`,
+    asset.url,
+  ].filter(Boolean);
+
+  const response = await openDownloadResponse([...new Set(candidates)]);
 
   const total = Number(response.headers.get("content-length") || 0);
   let received = 0;
@@ -97,7 +113,7 @@ async function downloadAndOpen(asset, version, arch) {
     type: "info",
     title: "安装包已打开",
     message: `AI 学习 ${version} 已下载`,
-    detail: "把「AI 学习」拖到 Applications 文件夹，选择覆盖旧版本，然后重新打开应用。学习数据保存在服务器，不会丢失。",
+    detail: "把「AI 学习」拖到 Applications 文件夹，选择覆盖旧版本，然后重新打开应用。学习数据保存在服务端，不会丢失。",
     buttons: ["知道了"],
   });
 }
@@ -174,8 +190,9 @@ function maybeAutoCheck() {
   setTimeout(() => checkForUpdates({ silent: true }), 8000);
 }
 
-function initUpdater(window) {
+function initUpdater(window, urlGetter) {
   mainWindow = window;
+  if (typeof urlGetter === "function") resolveAppUrl = urlGetter;
   maybeAutoCheck();
 }
 

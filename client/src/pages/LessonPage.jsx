@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
-  ArrowLeft,
   ArrowRight,
-  BookOpen,
   Brain,
   Check,
   CheckCircle2,
@@ -14,10 +12,10 @@ import {
   Lightbulb,
   Loader2,
   Lock,
+  MessageSquarePlus,
   NotebookPen,
   RotateCcw,
   Save,
-  Sparkles,
   Target,
   Trophy,
   X,
@@ -26,6 +24,7 @@ import { api } from "../api.js";
 import { useApp } from "../store.jsx";
 import Markdown from "../components/Markdown.jsx";
 import ConceptVisual from "../components/ConceptVisual.jsx";
+import LessonTutor, { LessonSupplements } from "../components/LessonTutor.jsx";
 
 function Quiz({ questions = [], lessonId, onFinish, existingScore = null }) {
   const [index, setIndex] = useState(0);
@@ -92,19 +91,19 @@ function Quiz({ questions = [], lessonId, onFinish, existingScore = null }) {
     return (
       <div className={`quiz-result ${perfect ? "perfect" : ""}`}>
         <div className="quiz-result-icon">
-          {perfect ? <Trophy size={26} /> : <Target size={26} />}
+          {perfect ? <Trophy size={24} /> : <Target size={24} />}
         </div>
         <div>
-          <p className="eyebrow">QUIZ COMPLETE</p>
+          <p className="eyebrow">自测结果</p>
           <h3>
-            {score} / {total} 题正确{perfect ? "，满分！" : ""}
+            {score} / {total} 题正确{perfect ? " · 全部答对" : ""}
           </h3>
           <p>
             {score === total
-              ? "概念掌握得很稳。现在完成课程，24 小时后会安排复习。"
+              ? "概念掌握得很扎实。现在标记完成课程，24 小时后将自动排入间隔复习。"
               : score >= Math.ceil(total * 0.6)
-                ? "基础已经建立。建议回到错题相关段落再看一眼，然后完成课程。"
-                : "别急着赶路。回到课程内容，把关键概念再读一遍，然后重做测验。"}
+                ? "核心概念已经建立。建议针对错题在右侧向随堂导师追问一句，彻底弄清边界后再完成本课。"
+                : "先别急着赶进度。可以把不确定的段落选中问问随堂导师，理解透彻后再重测一次。"}
           </p>
         </div>
         <button className="btn btn-ghost btn-sm" type="button" onClick={restart}>
@@ -157,12 +156,12 @@ function Quiz({ questions = [], lessonId, onFinish, existingScore = null }) {
       </div>
       {revealed ? (
         <div className={`quiz-explain ${selected === question.answer ? "ok" : "bad"}`}>
-          <strong>{selected === question.answer ? "回答正确" : "再想一步"}</strong>
+          <strong>{selected === question.answer ? "回答正确" : "再推敲一步"}</strong>
           <p>{question.explain}</p>
         </div>
       ) : null}
       <div className="quiz-actions">
-        <span className="quiz-hint">{!revealed ? "选择一个答案后确认" : "理解解释后再继续"}</span>
+        <span className="quiz-hint">{!revealed ? "选择一个答案后确认" : "理解解析后再继续"}</span>
         {!revealed ? (
           <button
             type="button"
@@ -185,7 +184,7 @@ function Quiz({ questions = [], lessonId, onFinish, existingScore = null }) {
 
 export default function LessonPage() {
   const { id } = useParams();
-  const { refresh, notify } = useApp();
+  const { data: appData, refresh, notify } = useApp();
   const [payload, setPayload] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -198,7 +197,12 @@ export default function LessonPage() {
   const [noteSaving, setNoteSaving] = useState(false);
   const [noteSavedAt, setNoteSavedAt] = useState(null);
   const [readProgress, setReadProgress] = useState(0);
+  const [tutorMessages, setTutorMessages] = useState([]);
+  const [supplements, setSupplements] = useState([]);
+  const [pendingQuote, setPendingQuote] = useState("");
+  const [selectionFloating, setSelectionFloating] = useState(null);
   const noteRef = useRef("");
+  const articleRef = useRef(null);
 
   useEffect(() => {
     let alive = true;
@@ -208,6 +212,8 @@ export default function LessonPage() {
     setCompleteResult(null);
     setQuizDone(false);
     setQuizScore(null);
+    setPendingQuote("");
+    setSelectionFloating(null);
     api(`/api/lessons/${id}`)
       .then((result) => {
         if (!alive) return;
@@ -216,11 +222,13 @@ export default function LessonPage() {
         noteRef.current = result.notes || "";
         setNoteDirty(false);
         setNoteSavedAt(result.notesUpdatedAt ? new Date(result.notesUpdatedAt) : null);
+        setTutorMessages(result.tutor?.messages || []);
+        setSupplements(result.tutor?.supplements || []);
         if (result.progress?.status === "completed") {
           setQuizScore(result.progress.quizScore ?? 0);
           setQuizDone(true);
         }
-        document.title = `${result.lesson.title} · AI 学习`;
+        document.title = `${result.lesson.title} · AI 研习台`;
       })
       .catch((requestError) => {
         if (alive) setError(requestError.message);
@@ -243,6 +251,52 @@ export default function LessonPage() {
     onScroll();
     return () => window.removeEventListener("scroll", onScroll);
   }, [payload]);
+
+  useEffect(() => {
+    function handleSelection() {
+      const selection = window.getSelection();
+      if (!selection || selection.isCollapsed || !articleRef.current) {
+        setSelectionFloating(null);
+        return;
+      }
+      const text = selection.toString().replace(/\s+/g, " ").trim();
+      if (text.length < 3 || text.length > 420) {
+        setSelectionFloating(null);
+        return;
+      }
+      const anchor = selection.anchorNode;
+      if (!anchor || !articleRef.current.contains(anchor)) {
+        setSelectionFloating(null);
+        return;
+      }
+      const range = selection.getRangeAt(0);
+      const rect = range.getBoundingClientRect();
+      if (!rect.width && !rect.height) {
+        setSelectionFloating(null);
+        return;
+      }
+      setSelectionFloating({
+        text,
+        top: Math.max(12, rect.top - 44),
+        left: Math.min(window.innerWidth - 150, Math.max(20, rect.left + rect.width / 2)),
+      });
+    }
+
+    document.addEventListener("mouseup", handleSelection);
+    document.addEventListener("keyup", handleSelection);
+    return () => {
+      document.removeEventListener("mouseup", handleSelection);
+      document.removeEventListener("keyup", handleSelection);
+    };
+  }, []);
+
+  function quoteSelectionToTutor() {
+    if (!selectionFloating?.text) return;
+    setPendingQuote(selectionFloating.text);
+    setSelectionFloating(null);
+    window.getSelection()?.removeAllRanges();
+    document.getElementById("lesson-tutor")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
 
   function onQuizFinish(score) {
     if (score === null) {
@@ -307,8 +361,8 @@ export default function LessonPage() {
   if (loading) {
     return (
       <div className="lesson-loading">
-        <Loader2 className="spin" size={24} />
-        正在打开课程…
+        <Loader2 className="spin" size={22} />
+        正在展开讲义…
       </div>
     );
   }
@@ -329,15 +383,19 @@ export default function LessonPage() {
   const { lesson, access, progress, stage, previous, next } = payload;
   const completed = progress?.status === "completed";
   const canComplete = lesson.quiz.length === 0 || quizDone;
+  const aiEnabled = Boolean(payload.ai?.enabled ?? appData?.ai?.enabled);
+  const extraKeyPoints = supplements
+    .map((item) => ({ id: item.id, text: item.keyPoint }))
+    .filter((item) => item.text);
 
   if (!access.unlocked) {
     return (
       <div className="locked-lesson card">
         <span className="lock-orb">
-          <Lock size={26} />
+          <Lock size={24} />
         </span>
-        <p className="eyebrow">STAGE LOCKED</p>
-        <h1>这一课还在下一阶段</h1>
+        <p className="eyebrow">尚未解锁</p>
+        <h1>这一课位于后续阶段</h1>
         <p>{access.reason}。当前阶段进度 {access.stagePercent}%。</p>
         <div className="mini-track wide">
           <span style={{ width: `${access.stagePercent}%` }} />
@@ -352,8 +410,23 @@ export default function LessonPage() {
   return (
     <div className="lesson-page">
       <div className="reading-progress" style={{ width: `${readProgress}%` }} />
+
+      {selectionFloating ? (
+        <button
+          type="button"
+          className="selection-ask-pop"
+          style={{ top: `${selectionFloating.top}px`, left: `${selectionFloating.left}px` }}
+          onMouseDown={(event) => {
+            event.preventDefault();
+            quoteSelectionToTutor();
+          }}
+        >
+          <MessageSquarePlus size={14} /> 问随堂导师
+        </button>
+      ) : null}
+
       <Link to="/path" className="back-link">
-        <ChevronLeft size={17} /> 返回学习路径
+        <ChevronLeft size={16} /> 返回课程目录
       </Link>
 
       <header className="lesson-header">
@@ -366,8 +439,13 @@ export default function LessonPage() {
             <Clock3 size={13} /> {lesson.duration} 分钟
           </span>
           <span className="soft-meta">
-            <Brain size={13} /> {lesson.cards.length} 张复习卡
+            <Brain size={13} /> {lesson.cards.length + supplements.filter((s) => s.card).length} 张复习卡
           </span>
+          {supplements.length > 0 ? (
+            <a href="#lesson-supplements" className="status-pill amber">
+              +{supplements.length} 补充讲义
+            </a>
+          ) : null}
           {completed ? (
             <span className="status-pill green">
               <Check size={12} /> 已完成
@@ -381,18 +459,37 @@ export default function LessonPage() {
       <ConceptVisual lessonId={lesson.id} />
 
       <div className="lesson-grid">
-        <article className="lesson-content card">
+        <article className="lesson-content card" ref={articleRef}>
           <Markdown>{lesson.content}</Markdown>
+
+          <LessonSupplements
+            lessonId={lesson.id}
+            supplements={supplements}
+            onChange={(nextSupplements, nextMessages) => {
+              setSupplements(nextSupplements || []);
+              if (nextMessages) setTutorMessages(nextMessages);
+              refresh({ silent: true });
+            }}
+            notify={notify}
+          />
 
           <section className="keypoints-box">
             <div className="keypoints-head">
-              <Lightbulb size={18} />
-              <strong>这一课，记住这几点</strong>
+              <Lightbulb size={17} />
+              <strong>核心要点速记</strong>
             </div>
             <ul>
               {lesson.keyPoints.map((point) => (
                 <li key={point}>
-                  <Check size={14} /> {point}
+                  <Check size={14} /> <span>{point}</span>
+                </li>
+              ))}
+              {extraKeyPoints.map((entry) => (
+                <li key={entry.id} className="supplement-keypoint">
+                  <Check size={14} />
+                  <span>
+                    {entry.text} <em>问答补充</em>
+                  </span>
                 </li>
               ))}
             </ul>
@@ -400,7 +497,7 @@ export default function LessonPage() {
 
           <section className="practice-box">
             <div className="practice-head">
-              <Target size={18} />
+              <Target size={17} />
               <strong>动手练习</strong>
               <em>10–15 分钟</em>
             </div>
@@ -410,7 +507,7 @@ export default function LessonPage() {
           <section className="quiz-section" id="quiz">
             <div className="section-title">
               <div>
-                <p className="eyebrow">CHECK YOURSELF</p>
+                <p className="eyebrow">随堂检验</p>
                 <h2>自测：{lesson.quiz.length} 道题</h2>
               </div>
               {completed && progress?.quizTotal ? (
@@ -430,7 +527,7 @@ export default function LessonPage() {
 
           {lesson.resources?.length ? (
             <section className="resources-box">
-              <strong>继续深入</strong>
+              <strong>延伸阅读</strong>
               <div>
                 {lesson.resources.map((resource) => (
                   <a href={resource.url} target="_blank" rel="noreferrer noopener" key={resource.url}>
@@ -447,8 +544,8 @@ export default function LessonPage() {
                 <h3>准备好完成本课了吗？</h3>
                 <p>
                   {canComplete
-                    ? "完成后会记录进度、获得 XP，并在 24 小时后把要点加入复习队列。"
-                    : "先完成上面的小测验，再标记完成。测验不限制分数，但会记录你的掌握情况。"}
+                    ? "完成后会记录学习进度、点亮关联技能节点，并在 24 小时后将本课要点与补充卡片排入复习队列。"
+                    : "先完成上面的小测验，再标记完成。测验不限制分数，重在检验理解盲区。"}
                 </p>
               </div>
               <button
@@ -467,7 +564,7 @@ export default function LessonPage() {
                 <h3>
                   <CheckCircle2 size={20} /> 本课已完成
                 </h3>
-                <p>要点会在明天进入复习队列。现在可以继续下一课，或写下你的理解。</p>
+                <p>本课记忆卡与问答补充卡片已纳入间隔复习队列。可以继续下一课，或随时补充新笔记。</p>
               </div>
               {next ? (
                 <Link className="btn btn-primary" to={`/lesson/${next.id}`}>
@@ -483,14 +580,14 @@ export default function LessonPage() {
 
           {completeResult ? (
             <div className="xp-banner">
-              <Trophy size={22} />
+              <Trophy size={20} />
               <div>
                 <strong>
                   {completeResult.firstTime ? `+${completeResult.gained} XP` : "进度已更新"}
                 </strong>
                 <span>
-                  {completeResult.state?.stats?.dueReviews || 0} 张复习卡待到期 ·{" "}
-                  {completeResult.state?.stats?.streak?.current || 0} 天连击
+                  {completeResult.state?.stats?.dueReviews || 0} 张复习卡待复习 ·{" "}
+                  {completeResult.state?.stats?.streak?.current || 0} 天连续研习
                 </span>
               </div>
             </div>
@@ -498,9 +595,25 @@ export default function LessonPage() {
         </article>
 
         <aside className="lesson-rail">
+          <LessonTutor
+            lessonId={lesson.id}
+            aiEnabled={aiEnabled}
+            messages={tutorMessages}
+            supplements={supplements}
+            pendingQuote={pendingQuote}
+            onClearQuote={() => setPendingQuote("")}
+            onMessagesChange={setTutorMessages}
+            onSupplementsChange={(nextSupplements, nextMessages) => {
+              setSupplements(nextSupplements || []);
+              if (nextMessages) setTutorMessages(nextMessages);
+              refresh({ silent: true });
+            }}
+            notify={notify}
+          />
+
           <section className="card rail-card">
-            <p className="eyebrow">OBJECTIVES</p>
-            <h3>学完你会知道</h3>
+            <p className="eyebrow">本课目标</p>
+            <h3>学完能够掌握</h3>
             <ul className="objective-list">
               {lesson.objectives.map((objective, index) => (
                 <li key={objective}>
@@ -514,9 +627,9 @@ export default function LessonPage() {
           <section className="card rail-card notes-card">
             <div className="note-head">
               <div>
-                <p className="eyebrow">YOUR NOTES</p>
+                <p className="eyebrow">读书札记</p>
                 <h3>
-                  <NotebookPen size={17} /> 我的笔记
+                  <NotebookPen size={16} /> 我的笔记
                 </h3>
               </div>
               {noteSaving ? <Loader2 size={15} className="spin" /> : null}
@@ -527,8 +640,8 @@ export default function LessonPage() {
                 setNote(event.target.value);
                 setNoteDirty(event.target.value !== noteRef.current);
               }}
-              placeholder="用自己的话写一句总结，或记录没弄懂的问题…"
-              rows={6}
+              placeholder="用自己的话记一句总结，或记下待实践的想法…"
+              rows={5}
               maxLength={20000}
             />
             <div className="note-foot">
@@ -561,10 +674,10 @@ export default function LessonPage() {
               <span style={{ width: `${stage.progress.percent}%` }} />
             </div>
             <p>
-              本阶段 {stage.progress.completed}/{stage.progress.total} 课完成。完成 70% 解锁下一阶段。
+              本阶段已完成 {stage.progress.completed}/{stage.progress.total} 课（达 70% 解锁下一阶段）。
             </p>
             <Link to="/path" className="text-link">
-              查看完整路径 <ArrowRight size={14} />
+              查看完整目录 <ArrowRight size={14} />
             </Link>
           </section>
 

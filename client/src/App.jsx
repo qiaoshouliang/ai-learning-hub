@@ -1,17 +1,27 @@
+import { Suspense, lazy } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { Loader2, TriangleAlert } from "lucide-react";
 import { useApp } from "./store.jsx";
 import Layout from "./components/Layout.jsx";
 import Onboarding from "./pages/Onboarding.jsx";
 import Login from "./pages/Login.jsx";
-import Dashboard from "./pages/Dashboard.jsx";
-import PathPage from "./pages/PathPage.jsx";
-import LessonPage from "./pages/LessonPage.jsx";
-import FeedPage from "./pages/FeedPage.jsx";
-import ReviewPage from "./pages/ReviewPage.jsx";
-import ProfilePage from "./pages/ProfilePage.jsx";
-import SkillTreePage from "./pages/SkillTreePage.jsx";
-import IntelPage from "./pages/IntelPage.jsx";
+
+const Dashboard = lazy(() => import("./pages/Dashboard.jsx"));
+const PathPage = lazy(() => import("./pages/PathPage.jsx"));
+const LessonPage = lazy(() => import("./pages/LessonPage.jsx"));
+const FeedPage = lazy(() => import("./pages/FeedPage.jsx"));
+const ReviewPage = lazy(() => import("./pages/ReviewPage.jsx"));
+const ProfilePage = lazy(() => import("./pages/ProfilePage.jsx"));
+const SkillTreePage = lazy(() => import("./pages/SkillTreePage.jsx"));
+const IntelPage = lazy(() => import("./pages/IntelPage.jsx"));
+
+function PageFallback() {
+  return (
+    <div className="lesson-loading">
+      <Loader2 className="spin" size={22} /> 正在加载页面…
+    </div>
+  );
+}
 
 export default function App() {
   const { data, loading, error, auth, refresh } = useApp();
@@ -46,18 +56,20 @@ export default function App() {
   if (!data.profile.onboarded) return <Onboarding />;
 
   return (
-    <Routes>
-      <Route element={<Layout />}>
-        <Route index element={<Dashboard />} />
-        <Route path="path" element={<PathPage />} />
-        <Route path="lesson/:id" element={<LessonPage />} />
-        <Route path="feed" element={<FeedPage />} />
-        <Route path="skills" element={<SkillTreePage />} />
-        <Route path="intel" element={<IntelPage />} />
-        <Route path="review" element={<ReviewPage />} />
-        <Route path="profile" element={<ProfilePage />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Route>
-    </Routes>
+    <Suspense fallback={<PageFallback />}>
+      <Routes>
+        <Route element={<Layout />}>
+          <Route index element={<Dashboard />} />
+          <Route path="path" element={<PathPage />} />
+          <Route path="lesson/:id" element={<LessonPage />} />
+          <Route path="feed" element={<FeedPage />} />
+          <Route path="skills" element={<SkillTreePage />} />
+          <Route path="intel" element={<IntelPage />} />
+          <Route path="review" element={<ReviewPage />} />
+          <Route path="profile" element={<ProfilePage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
+    </Suspense>
   );
 }

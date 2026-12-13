@@ -8,12 +8,12 @@ import {
   CalendarDays,
   CheckCircle2,
   Clock3,
+  FileText,
   Flame,
   Loader2,
   Play,
   RefreshCw,
   Rss,
-  Sparkles,
   Target,
   Zap,
 } from "lucide-react";
@@ -174,8 +174,8 @@ export default function Dashboard() {
           <section className="card plan-card">
             <div className="card-head">
               <div>
-                <p className="eyebrow">TODAY'S PATH</p>
-                <h3>今日学习计划</h3>
+                <p className="eyebrow">今日课表</p>
+                <h3>今日研习计划</h3>
               </div>
               <span className="soft-meta">
                 <CalendarDays size={14} /> {plan.estimatedMinutes} 分钟
@@ -234,9 +234,9 @@ export default function Dashboard() {
           <section className="card digest-card">
             <div className="card-head">
               <div>
-                <p className="eyebrow">AI BRIEFING</p>
+                <p className="eyebrow">前沿摘要</p>
                 <h3>
-                  <Sparkles size={18} /> 今日 AI 简报
+                  <FileText size={17} /> 每日行业简报
                 </h3>
               </div>
               <div className="card-head-actions">
@@ -287,7 +287,7 @@ export default function Dashboard() {
           <section className="card rhythm-card">
             <div className="card-head compact">
               <div>
-                <p className="eyebrow">MOMENTUM</p>
+                <p className="eyebrow">连续积累</p>
                 <h3>本周节奏</h3>
               </div>
               <span className="soft-meta">
@@ -326,7 +326,7 @@ export default function Dashboard() {
           <section className="card feed-mini">
             <div className="card-head compact">
               <div>
-                <p className="eyebrow">SIGNAL</p>
+                <p className="eyebrow">最新收录</p>
                 <h3>知识流</h3>
               </div>
               <Link className="text-link" to="/feed">
@@ -362,7 +362,7 @@ export default function Dashboard() {
               <BellRing size={20} />
             </span>
             <div>
-              <p className="eyebrow">DAILY NUDGE</p>
+              <p className="eyebrow">学习提醒</p>
               <h3>每天 {data.profile.reminderTime} 提醒你</h3>
               <p>{data.reminder.body}</p>
             </div>
@@ -374,8 +374,8 @@ export default function Dashboard() {
           <section className="card next-stage-mini">
             <div className="card-head compact">
               <div>
-                <p className="eyebrow">PROGRESS</p>
-                <h3>路径进度</h3>
+                <p className="eyebrow">阶段概览</p>
+                <h3>课程进度</h3>
               </div>
               <BookOpen size={18} className="muted" />
             </div>

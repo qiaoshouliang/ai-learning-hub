@@ -4,6 +4,7 @@ import { RefreshCw, X } from "lucide-react";
 export default function UpdateBanner() {
   const [registration, setRegistration] = useState(null);
   const [ready, setReady] = useState(false);
+  const [updating, setUpdating] = useState(false);
 
   useEffect(() => {
     function onUpdate(event) {
@@ -17,21 +18,34 @@ export default function UpdateBanner() {
   if (!ready) return null;
 
   function applyUpdate() {
-    registration?.waiting?.postMessage({ type: "SKIP_WAITING" });
-    setTimeout(() => window.location.reload(), 500);
+    if (updating) return;
+    setUpdating(true);
+    const waiting = registration?.waiting;
+    if (!waiting || !("serviceWorker" in navigator)) {
+      window.location.reload();
+      return;
+    }
+    let reloaded = false;
+    const reloadOnce = () => {
+      if (reloaded) return;
+      reloaded = true;
+      window.location.reload();
+    };
+    navigator.serviceWorker.addEventListener("controllerchange", reloadOnce, { once: true });
+    waiting.postMessage({ type: "SKIP_WAITING" });
   }
 
   return (
     <div className="update-banner" role="status">
       <span className="update-banner-icon">
-        <RefreshCw size={16} />
+        <RefreshCw size={16} className={updating ? "spin" : ""} />
       </span>
       <div>
         <strong>新版本已就绪</strong>
         <small>刷新后即可使用最新功能，学习进度不会丢失。</small>
       </div>
-      <button type="button" className="btn btn-primary btn-sm" onClick={applyUpdate}>
-        立即更新
+      <button type="button" className="btn btn-primary btn-sm" onClick={applyUpdate} disabled={updating}>
+        {updating ? "更新中…" : "立即更新"}
       </button>
       <button
         type="button"

@@ -1,13 +1,13 @@
 {
-  "name": "AI 学习工作台",
-  "short_name": "AI 学习",
-  "description": "从零开始系统学习 AI，追踪 X 与行业前沿，用间隔复习和每日提醒保持节奏。",
+  "name": "AI 研习志",
+  "short_name": "AI 研习志",
+  "description": "分层课程、随堂答疑与讲义沉淀、间隔复习，以及体育科技与 AI 前沿情报。",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#070b14",
-  "theme_color": "#070b14",
+  "background_color": "#f4f0e8",
+  "theme_color": "#f4f0e8",
   "lang": "zh-CN",
   "categories": ["education", "productivity"],
   "icons": [

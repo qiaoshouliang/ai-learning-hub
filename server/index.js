@@ -10,8 +10,11 @@ import {
   ensureSources,
   feedOverview,
   getFeed,
+  getFeedItem,
   listSources,
   refreshFeed,
+  resetSources,
+  saveSources,
   sourceHealth,
   toggleSaved,
 } from "./feed.js";
@@ -32,7 +35,16 @@ import {
 } from "./learning.js";
 import { lessonById, lessonOrder, lessons, stageSummary, stages } from "./content/index.js";
 import { skillById, skillTreePayload } from "./content/skills.js";
-import { intelPayload, saveWatchlist } from "./intel.js";
+import { intelPayload, saveWatchlist, applyWatchlistPreset } from "./intel.js";
+import { translatePendingFeed, translationStatus } from "./translate.js";
+import {
+  askLessonTutor,
+  clearLessonChat,
+  createLessonSupplement,
+  deleteLessonSupplement,
+  getLessonTutorData,
+  updateLessonSupplement,
+} from "./tutor.js";
 import { localVersion, versionPayload } from "./version.js";
 import { publicKey, sendTest, subscribe, unsubscribe, maybeSendReminder } from "./push.js";
 import {
@@ -170,9 +182,28 @@ app.put("/api/intel/watchlist", (req, res) => {
   res.json({ ok: true, ...saveWatchlist(req.body?.watchlist) });
 });
 
+app.post("/api/intel/preset", (req, res) => {
+  const result = applyWatchlistPreset(req.body?.presetId, { mode: req.body?.mode || "replace" });
+  res.json({ ok: true, ...result });
+});
+
 app.post("/api/intel/refresh", async (req, res) => {
   const result = await refreshFeed({ force: true });
   res.json({ ...result, intel: intelPayload() });
+});
+
+app.get("/api/sources", (req, res) => {
+  res.json({ sources: sourceHealth() });
+});
+
+app.put("/api/sources", (req, res) => {
+  saveSources(req.body?.sources);
+  res.json({ ok: true, sources: sourceHealth(), feed: feedOverview() });
+});
+
+app.post("/api/sources/reset", (req, res) => {
+  resetSources();
+  res.json({ ok: true, sources: sourceHealth(), feed: feedOverview() });
 });
 
 app.get("/api/lessons/:id", (req, res) => {
@@ -189,6 +220,8 @@ app.get("/api/lessons/:id", (req, res) => {
     progress: state.progress[lesson.id] || null,
     notes: state.notes[lesson.id]?.text || "",
     notesUpdatedAt: state.notes[lesson.id]?.updatedAt || null,
+    tutor: getLessonTutorData(lesson.id),
+    ai: aiStatus(),
     stage: {
       id: lesson.stageId,
       title: lesson.stageTitle,
@@ -227,6 +260,29 @@ app.put("/api/lessons/:id/notes", (req, res) => {
   res.json({ ok: true, savedAt: new Date().toISOString() });
 });
 
+app.post("/api/lessons/:id/ask", async (req, res) => {
+  const result = await askLessonTutor(req.params.id, req.body || {});
+  res.json({ ok: true, ...result });
+});
+
+app.delete("/api/lessons/:id/chat", (req, res) => {
+  res.json(clearLessonChat(req.params.id));
+});
+
+app.post("/api/lessons/:id/supplements", async (req, res) => {
+  const result = await createLessonSupplement(req.params.id, req.body || {});
+  res.json({ ok: true, ...result });
+});
+
+app.put("/api/lessons/:id/supplements/:supplementId", (req, res) => {
+  const result = updateLessonSupplement(req.params.id, req.params.supplementId, req.body || {});
+  res.json({ ok: true, ...result });
+});
+
+app.delete("/api/lessons/:id/supplements/:supplementId", (req, res) => {
+  res.json(deleteLessonSupplement(req.params.id, req.params.supplementId));
+});
+
 app.get("/api/reviews", (req, res) => {
   const state = getState();
   const cards = dueReviewCards(state);
@@ -262,7 +318,15 @@ app.get("/api/feed", (req, res) => {
 
 app.post("/api/feed/refresh", async (req, res) => {
   const result = await refreshFeed({ force: true });
-  res.json({ ...result, feed: feedOverview(), sources: sourceHealth() });
+  res.json({ ...result, feed: feedOverview(), sources: sourceHealth(), translation: translationStatus() });
+});
+
+app.post("/api/feed/translate", async (req, res) => {
+  const firstWave = await translatePendingFeed({ maxItems: 24, forceRetryFailed: true });
+  if (translationStatus().pending > 0) {
+    translatePendingFeed().catch((error) => console.warn("[translate]", error.message));
+  }
+  res.json({ ...firstWave, translation: translationStatus(), feed: feedOverview() });
 });
 
 app.get("/api/feed/:id", (req, res) => {
@@ -342,7 +406,12 @@ app.post("/api/reset", (req, res) => {
     res.json({ ok: true, state: next });
     return;
   }
-  resetProgress({ keepProfile: true });
+  const current = getState();
+  const startStage = current.profile?.startStage || 0;
+  const skippedLessonIds = stages
+    .slice(0, startStage)
+    .flatMap((stage) => stage.lessons.map((lesson) => lesson.id));
+  resetProgress({ keepProfile: true, skippedLessonIds });
   res.json({ ok: true });
 });
 
@@ -420,6 +489,8 @@ app.listen(PORT, HOST, () => {
   const state = getState();
   if (!state.feed.lastFetched || (state.feed.items || []).length === 0) {
     refreshFeed({ force: true }).catch((error) => console.warn("[feed] 首次同步失败：", error.message));
+  } else if (translationStatus().pending > 0) {
+    translatePendingFeed().catch((error) => console.warn("[translate] 启动自动翻译失败：", error.message));
   }
 });
 
@@ -435,6 +506,8 @@ setInterval(() => {
     const last = state.feed.lastFetched ? new Date(state.feed.lastFetched).getTime() : 0;
     if (now - last > interval) {
       refreshFeed().catch((error) => console.warn("[feed] 自动刷新失败：", error.message));
+    } else if (translationStatus().pending > 0 && !translationStatus().translating) {
+      translatePendingFeed().catch((error) => console.warn("[translate] 定时补译失败：", error.message));
     }
   }
   if (now - lastReminderCheck > 45_000) {
