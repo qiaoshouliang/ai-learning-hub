@@ -33,6 +33,7 @@ import {
 import { lessonById, lessonOrder, lessons, stageSummary, stages } from "./content/index.js";
 import { skillById, skillTreePayload } from "./content/skills.js";
 import { intelPayload, saveWatchlist } from "./intel.js";
+import { localVersion, versionPayload } from "./version.js";
 import { publicKey, sendTest, subscribe, unsubscribe, maybeSendReminder } from "./push.js";
 import {
   getState,
@@ -57,7 +58,11 @@ app.use((req, res, next) => {
 });
 
 app.get("/api/health", (req, res) => {
-  res.json({ ok: true, name: "AI Learning Hub", version: "1.0.0", at: new Date().toISOString() });
+  res.json({ ok: true, name: "AI Learning Hub", version: localVersion().app, at: new Date().toISOString() });
+});
+
+app.get("/api/version", async (req, res) => {
+  res.json(await versionPayload({ force: req.query.refresh === "1" }));
 });
 
 app.use("/api", authGate);
@@ -75,6 +80,7 @@ function clientState() {
   const current = nextLesson(state);
   const curriculum = stages.map(stageSummary);
   return {
+    version: localVersion(),
     profile: state.profile,
     settings: state.settings,
     stats: computeStats(state),
@@ -343,7 +349,7 @@ app.post("/api/reset", (req, res) => {
 app.get("/api/system", (req, res) => {
   const state = getState();
   res.json({
-    version: "1.0.0",
+    version: localVersion().app,
     ai: aiStatus(),
     xConfigured: Boolean(process.env.X_BEARER_TOKEN),
     rsshubBase: process.env.RSSHUB_BASE || "https://rsshub.app",

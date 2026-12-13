@@ -27,6 +27,7 @@ import {
 import { api } from "../api.js";
 import { useApp } from "../store.jsx";
 import PageHeader from "../components/PageHeader.jsx";
+import VersionCard from "../components/VersionCard.jsx";
 
 const badgeIcons = {
   spark: Sparkles,
@@ -604,7 +605,7 @@ export default function ProfilePage() {
 
           <section className="card about-card">
             <p className="eyebrow">ABOUT</p>
-            <h3>AI 学习工作台 v1.0</h3>
+            <h3>AI 学习工作台 v{data.version?.app || "1.1.0"}</h3>
             <ul>
               <li>
                 <span>课程体系</span>
@@ -643,6 +644,8 @@ export default function ProfilePage() {
               ) : null}
             </div>
           </section>
+
+          <VersionCard appVersion={data.version?.app} />
         </aside>
       </div>
     </>

@@ -1,4 +1,5 @@
 const { app, BrowserWindow, Menu, shell, session } = require("electron");
+const { checkForUpdates, initUpdater } = require("./updater");
 
 const APP_URL = process.env.AI_LEARNING_URL || "https://59-110-26-127.sslip.io";
 const APP_ORIGIN = new URL(APP_URL).origin;
@@ -34,11 +35,16 @@ function createWindow() {
     },
   });
 
-  mainWindow.loadURL(APP_URL);
+  const url = new URL(APP_URL);
+  url.searchParams.set("client", "desktop");
+  url.searchParams.set("shellVersion", app.getVersion());
+  mainWindow.loadURL(url.toString());
 
   mainWindow.once("ready-to-show", () => {
     mainWindow.show();
   });
+
+  initUpdater(mainWindow);
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     openExternal(url);
@@ -105,6 +111,20 @@ function buildMenu() {
     {
       label: "窗口",
       submenu: [{ role: "minimize", label: "最小化" }, { role: "zoom", label: "缩放" }],
+    },
+    {
+      label: "帮助",
+      submenu: [
+        {
+          label: "检查更新…",
+          click: () => checkForUpdates({ silent: false }),
+        },
+        {
+          label: "下载页",
+          click: () =>
+            shell.openExternal("https://github.com/qiaoshouliang/ai-learning-hub/releases"),
+        },
+      ],
     },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));

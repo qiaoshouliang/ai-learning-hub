@@ -7,9 +7,26 @@ import "./styles.css";
 
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").catch((error) => {
-      console.warn("Service worker 注册失败：", error);
-    });
+    navigator.serviceWorker
+      .register("/sw.js")
+      .then((registration) => {
+        const notify = () => {
+          if (navigator.serviceWorker.controller) {
+            window.dispatchEvent(new CustomEvent("swupdate", { detail: registration }));
+          }
+        };
+        if (registration.waiting) notify();
+        registration.addEventListener("updatefound", () => {
+          const installing = registration.installing;
+          installing?.addEventListener("statechange", () => {
+            if (installing.state === "installed") notify();
+          });
+        });
+        setInterval(() => registration.update().catch(() => {}), 60 * 60 * 1000);
+      })
+      .catch((error) => {
+        console.warn("Service worker 注册失败：", error);
+      });
   });
 }
 

@@ -1,6 +1,6 @@
 {
   "name": "ai-learning-desktop",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "description": "AI 学习工作台 macOS 桌面壳",
   "author": "qiaoshouliang",
@@ -19,6 +19,7 @@
     },
     "files": [
       "main.js",
+      "updater.js",
       "package.json"
     ],
     "mac": {

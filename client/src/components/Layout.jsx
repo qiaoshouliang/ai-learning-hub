@@ -14,6 +14,7 @@ import {
 import { useApp } from "../store.jsx";
 import { cls } from "../api.js";
 import Toast from "./Toast.jsx";
+import UpdateBanner from "./UpdateBanner.jsx";
 
 const navItems = [
   { to: "/", label: "今日", icon: LayoutDashboard },
@@ -153,6 +154,7 @@ export default function Layout() {
         ))}
       </nav>
 
+      <UpdateBanner />
       <Toast />
     </div>
   );
