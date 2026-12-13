@@ -11,6 +11,90 @@ const DEFAULT_SETTINGS = {
   weeklyGoalDays: 5,
 };
 
+export const DEFAULT_WATCHLIST = [
+  {
+    id: "sensetime",
+    name: "商汤科技",
+    category: "计算机视觉",
+    keywords: ["商汤", "SenseTime"],
+    accounts: [],
+    color: "#38bdf8",
+    enabled: true,
+  },
+  {
+    id: "megvii",
+    name: "旷视科技",
+    category: "计算机视觉",
+    keywords: ["旷视", "Megvii", "Face++"],
+    accounts: [],
+    color: "#a78bfa",
+    enabled: true,
+  },
+  {
+    id: "cloudwalk",
+    name: "云从科技",
+    category: "计算机视觉",
+    keywords: ["云从", "CloudWalk"],
+    accounts: [],
+    color: "#34d399",
+    enabled: true,
+  },
+  {
+    id: "yitu",
+    name: "依图科技",
+    category: "计算机视觉",
+    keywords: ["依图", "Yitu"],
+    accounts: [],
+    color: "#fbbf24",
+    enabled: true,
+  },
+  {
+    id: "hikvision",
+    name: "海康威视",
+    category: "视觉产品",
+    keywords: ["海康", "Hikvision"],
+    accounts: [],
+    color: "#fb7185",
+    enabled: true,
+  },
+  {
+    id: "dahua",
+    name: "大华股份",
+    category: "视觉产品",
+    keywords: ["大华", "Dahua"],
+    accounts: [],
+    color: "#f97316",
+    enabled: true,
+  },
+  {
+    id: "roboflow",
+    name: "Roboflow",
+    category: "视觉工具链",
+    keywords: ["Roboflow"],
+    accounts: ["Roboflow"],
+    color: "#22d3ee",
+    enabled: true,
+  },
+  {
+    id: "ultralytics",
+    name: "Ultralytics",
+    category: "视觉工具链",
+    keywords: ["Ultralytics", "YOLO", "YOLOv"],
+    accounts: ["ultralytics"],
+    color: "#60a5fa",
+    enabled: true,
+  },
+  {
+    id: "scale-ai",
+    name: "Scale AI",
+    category: "数据与标注",
+    keywords: ["Scale AI", "ScaleAI"],
+    accounts: ["scale_AI"],
+    color: "#c084fc",
+    enabled: true,
+  },
+];
+
 function defaultState() {
   return {
     version: 1,
@@ -52,6 +136,11 @@ function defaultState() {
     },
     settings: { ...DEFAULT_SETTINGS },
     completions: [],
+    skills: {},
+    intel: {
+      watchlist: DEFAULT_WATCHLIST.map((entry) => ({ ...entry, keywords: [...entry.keywords] })),
+      updatedAt: null,
+    },
   };
 }
 
@@ -78,6 +167,17 @@ function normalize(input) {
     : [];
   merged.savedIds = Array.isArray(merged.savedIds) ? merged.savedIds : [];
   merged.completions = Array.isArray(merged.completions) ? merged.completions : [];
+  merged.skills = input?.skills && typeof input.skills === "object" && !Array.isArray(input.skills)
+    ? input.skills
+    : {};
+  const watchlist = input?.intel?.watchlist;
+  merged.intel = {
+    ...base.intel,
+    ...(input?.intel || {}),
+    watchlist: Array.isArray(watchlist) && watchlist.length
+      ? watchlist
+      : base.intel.watchlist,
+  };
   return merged;
 }
 

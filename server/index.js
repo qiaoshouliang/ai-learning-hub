@@ -31,6 +31,8 @@ import {
   todayPlan,
 } from "./learning.js";
 import { lessonById, lessonOrder, lessons, stageSummary, stages } from "./content/index.js";
+import { skillById, skillTreePayload } from "./content/skills.js";
+import { intelPayload, saveWatchlist } from "./intel.js";
 import { publicKey, sendTest, subscribe, unsubscribe, maybeSendReminder } from "./push.js";
 import {
   getState,
@@ -128,6 +130,43 @@ app.get("/api/curriculum", (req, res) => {
     })),
     stats: curriculumStats,
   });
+});
+
+app.get("/api/skills", (req, res) => {
+  res.json(skillTreePayload(getState().skills));
+});
+
+app.post("/api/skills/:id", (req, res) => {
+  const skill = skillById.get(req.params.id);
+  if (!skill) return res.status(404).json({ error: "技能不存在" });
+  const status = String(req.body?.status || "");
+  if (!["none", "learning", "mastered"].includes(status)) {
+    return res.status(400).json({ error: "状态必须是 none、learning 或 mastered" });
+  }
+  update((state) => {
+    if (status === "none") {
+      delete state.skills[skill.id];
+      return;
+    }
+    state.skills[skill.id] = {
+      status,
+      updatedAt: new Date().toISOString(),
+    };
+  });
+  res.json({ ok: true, id: skill.id, status, ...skillTreePayload(getState().skills) });
+});
+
+app.get("/api/intel", (req, res) => {
+  res.json(intelPayload());
+});
+
+app.put("/api/intel/watchlist", (req, res) => {
+  res.json({ ok: true, ...saveWatchlist(req.body?.watchlist) });
+});
+
+app.post("/api/intel/refresh", async (req, res) => {
+  const result = await refreshFeed({ force: true });
+  res.json({ ...result, intel: intelPayload() });
 });
 
 app.get("/api/lessons/:id", (req, res) => {

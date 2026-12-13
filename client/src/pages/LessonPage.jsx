@@ -25,6 +25,7 @@ import {
 import { api } from "../api.js";
 import { useApp } from "../store.jsx";
 import Markdown from "../components/Markdown.jsx";
+import ConceptVisual from "../components/ConceptVisual.jsx";
 
 function Quiz({ questions = [], lessonId, onFinish, existingScore = null }) {
   const [index, setIndex] = useState(0);
@@ -376,6 +377,8 @@ export default function LessonPage() {
         <h1>{lesson.title}</h1>
         <p>{lesson.subtitle}</p>
       </header>
+
+      <ConceptVisual lessonId={lesson.id} />
 
       <div className="lesson-grid">
         <article className="lesson-content card">

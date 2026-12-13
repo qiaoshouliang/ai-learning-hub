@@ -10,6 +10,8 @@ import LessonPage from "./pages/LessonPage.jsx";
 import FeedPage from "./pages/FeedPage.jsx";
 import ReviewPage from "./pages/ReviewPage.jsx";
 import ProfilePage from "./pages/ProfilePage.jsx";
+import SkillTreePage from "./pages/SkillTreePage.jsx";
+import IntelPage from "./pages/IntelPage.jsx";
 
 export default function App() {
   const { data, loading, error, auth, refresh } = useApp();
@@ -50,6 +52,8 @@ export default function App() {
         <Route path="path" element={<PathPage />} />
         <Route path="lesson/:id" element={<LessonPage />} />
         <Route path="feed" element={<FeedPage />} />
+        <Route path="skills" element={<SkillTreePage />} />
+        <Route path="intel" element={<IntelPage />} />
         <Route path="review" element={<ReviewPage />} />
         <Route path="profile" element={<ProfilePage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

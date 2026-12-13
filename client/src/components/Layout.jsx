@@ -4,6 +4,8 @@ import {
   Brain,
   Flame,
   LayoutDashboard,
+  Network,
+  Radar,
   Route,
   Rss,
   Sparkles,
@@ -16,7 +18,9 @@ import Toast from "./Toast.jsx";
 const navItems = [
   { to: "/", label: "今日", icon: LayoutDashboard },
   { to: "/path", label: "学习路径", icon: Route },
+  { to: "/skills", label: "技能树", icon: Network },
   { to: "/feed", label: "知识流", icon: Rss },
+  { to: "/intel", label: "竞品", icon: Radar },
   { to: "/review", label: "复习", icon: Brain },
   { to: "/profile", label: "我的", icon: UserRound },
 ];
@@ -30,7 +34,9 @@ export default function Layout() {
     const titles = {
       "/": "今日学习",
       "/path": "学习路径",
+      "/skills": "AI 技能树",
       "/feed": "知识流",
+      "/intel": "竞品情报",
       "/review": "间隔复习",
       "/profile": "我的学习",
     };

@@ -8,6 +8,7 @@ import {
   ChevronDown,
   Clock3,
   Lock,
+  Network,
   PlayCircle,
   RotateCcw,
   Sparkles,
@@ -137,15 +138,20 @@ export default function PathPage() {
         title="学习路径"
         subtitle="从建立 AI 世界观到独立完成作品。每阶段完成 70% 自动解锁下一阶段，也可以回到任何已完成课程复习。"
         actions={
-          next ? (
-            <Link className="btn btn-primary" to={`/lesson/${next.id}`}>
-              <PlayCircle size={16} /> 继续：{next.title}
+          <>
+            <Link className="btn btn-secondary" to="/skills">
+              <Network size={16} /> 技能树
             </Link>
-          ) : (
-            <Link className="btn btn-secondary" to="/review">
-              <RotateCcw size={16} /> 全部学完，去复习
-            </Link>
-          )
+            {next ? (
+              <Link className="btn btn-primary" to={`/lesson/${next.id}`}>
+                <PlayCircle size={16} /> 继续：{next.title}
+              </Link>
+            ) : (
+              <Link className="btn btn-secondary" to="/review">
+                <RotateCcw size={16} /> 全部学完，去复习
+              </Link>
+            )}
+          </>
         }
       />
 
