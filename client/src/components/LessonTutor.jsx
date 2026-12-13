@@ -2,9 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import {
   BookPlus,
   Check,
+  Columns2,
   CornerDownLeft,
   Loader2,
+  Maximize2,
   MessageSquareText,
+  PanelRight,
   Pencil,
   Plus,
   Quote,
@@ -15,9 +18,18 @@ import { api } from "../api.js";
 import Markdown from "./Markdown.jsx";
 
 const QUICK_PROMPTS = [
-  "用通俗的直觉或类比，把这一课最核心的原理讲透",
-  "结合计算机视觉或体育视频分析，举一个具体落地例子",
-  "这一课最容易理解错或踩坑的地方是什么？",
+  {
+    tag: "直觉拆解",
+    prompt: "用通俗的直觉或类比，把这一课最核心的原理讲透",
+  },
+  {
+    tag: "视觉与工程落地",
+    prompt: "结合计算机视觉或体育视频分析，举一个具体落地例子",
+  },
+  {
+    tag: "易错点排雷",
+    prompt: "这一课最容易理解错或实际工程踩坑的地方是什么？",
+  },
 ];
 
 export function LessonSupplements({
@@ -95,7 +107,7 @@ export function LessonSupplements({
   if (!supplements.length && !addingManual) {
     return (
       <div className="supplement-empty-bar">
-        <span>阅读时遇到不理解的概念？选中文字即可向随堂导师提问，并将解答一键沉淀到本课讲义。</span>
+        <span>教材批注区 · 随堂答疑提炼的知识与你手动撰写的拓展笔记会直接编入本课讲义。</span>
         <button type="button" className="text-link" onClick={startManualAdd}>
           <Plus size={13} /> 手动添一条补充讲义
         </button>
@@ -138,7 +150,7 @@ export function LessonSupplements({
             className="text-input"
             value={form.keyPoint}
             onChange={(event) => setForm({ ...form, keyPoint: event.target.value })}
-            placeholder="一句话核心要点（可选，将自动加入本课「记住这几点」）"
+            placeholder="一句话核心要点（可选，将自动加入本课「核心要点速记」）"
             maxLength={120}
           />
           <div className="supplement-editor-actions">
@@ -231,32 +243,47 @@ export function LessonSupplements({
 
 export default function LessonTutor({
   lessonId,
+  lessonTitle = "",
   aiEnabled,
   messages = [],
   supplements = [],
   pendingQuote = "",
   onClearQuote,
+  question: controlledQuestion,
+  onQuestionChange,
   onMessagesChange,
   onSupplementsChange,
+  onLocateSupplement,
+  variant = "inline",
+  layoutMode = "drawer",
+  canSplit = true,
+  onLayoutModeChange,
+  onOpenPanel,
+  onClose,
+  autoFocus = false,
   notify,
 }) {
-  const [question, setQuestion] = useState("");
+  const [localQuestion, setLocalQuestion] = useState("");
   const [asking, setAsking] = useState(false);
   const [distillingId, setDistillingId] = useState("");
   const inputRef = useRef(null);
   const listRef = useRef(null);
 
-  useEffect(() => {
-    if (pendingQuote) {
-      inputRef.current?.focus();
-    }
-  }, [pendingQuote]);
+  const isPanel = variant === "panel";
+  const question = controlledQuestion !== undefined ? controlledQuestion : localQuestion;
+  const setQuestion = onQuestionChange || setLocalQuestion;
 
   useEffect(() => {
-    if (listRef.current) {
+    if (pendingQuote || autoFocus) {
+      inputRef.current?.focus();
+    }
+  }, [pendingQuote, autoFocus]);
+
+  useEffect(() => {
+    if (isPanel && listRef.current) {
       listRef.current.scrollTop = listRef.current.scrollHeight;
     }
-  }, [messages.length, asking]);
+  }, [isPanel, messages.length, asking]);
 
   const supplementIds = new Set(supplements.map((item) => item.id));
 
@@ -296,16 +323,28 @@ export default function LessonTutor({
           ? "该条解答已在补充讲义中"
           : "已提炼补充进本课讲义，并生成 1 张间隔复习卡（+5 XP）",
       );
-      window.requestAnimationFrame(() => {
-        document
-          .getElementById(`supplement-${result.supplement.id}`)
-          ?.scrollIntoView({ behavior: "smooth", block: "center" });
-      });
+      if (!isPanel) {
+        window.requestAnimationFrame(() => {
+          document
+            .getElementById(`supplement-${result.supplement.id}`)
+            ?.scrollIntoView({ behavior: "smooth", block: "center" });
+        });
+      }
     } catch (error) {
       notify(error.message, "error");
     } finally {
       setDistillingId("");
     }
+  }
+
+  function locateSupplement(supplementId) {
+    if (onLocateSupplement) {
+      onLocateSupplement(supplementId);
+      return;
+    }
+    document
+      .getElementById(`supplement-${supplementId}`)
+      ?.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
   async function clearHistory() {
@@ -320,168 +359,277 @@ export default function LessonTutor({
     }
   }
 
+  const qaCount = messages.filter((item) => item.role === "assistant").length;
+
   return (
-    <section className="card rail-card tutor-card" id="lesson-tutor">
-      <div className="tutor-head">
-        <div>
-          <p className="eyebrow">随堂答疑</p>
+    <section
+      className={`tutor-workspace ${isPanel ? `is-panel mode-${layoutMode}` : "is-inline"}`}
+      id={isPanel ? "lesson-tutor-panel" : "lesson-tutor"}
+    >
+      <header className="tutor-head">
+        <div className="tutor-head-title">
+          <div className="tutor-eyebrow-row">
+            <p className="eyebrow">随堂答疑 · 课堂研讨席</p>
+            {qaCount > 0 ? <span className="tutor-count-pill">{qaCount} 轮解答</span> : null}
+          </div>
           <h3>
-            <MessageSquareText size={16} /> 导师问答与知识沉淀
+            <MessageSquareText size={17} /> 导师问答与知识沉淀
           </h3>
+          {isPanel && lessonTitle ? <p className="tutor-context-sub">当前课程：{lessonTitle}</p> : null}
         </div>
-        {messages.length > 0 ? (
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={clearHistory}
-            title="清空对话记录（保留已补充讲义）"
-          >
-            <Trash2 size={14} />
-          </button>
-        ) : null}
-      </div>
 
-      <p className="tutor-lead">
-        有不懂的随时追问，也可直接在左侧正文<strong>划词选中句子</strong>发问。读懂后点「补充到本课内容」，系统会将其提炼为正式讲义与复习卡。
-      </p>
-
-      {!aiEnabled ? (
-        <p className="inline-note">
-          当前实例未配置 `AI_API_KEY`，配置后即可开启随堂答疑与自动讲义提炼。
-        </p>
-      ) : null}
-
-      {messages.length === 0 ? (
-        <div className="tutor-starters">
-          {QUICK_PROMPTS.map((prompt) => (
-            <button
-              type="button"
-              key={prompt}
-              className="tutor-starter"
-              disabled={!aiEnabled || asking}
-              onClick={() => ask(prompt)}
-            >
-              {prompt}
-            </button>
-          ))}
-        </div>
-      ) : (
-        <div className="tutor-thread" ref={listRef}>
-          {messages.map((msg) => {
-            const isSupplemented = msg.supplementedId && supplementIds.has(msg.supplementedId);
-            return (
-              <div key={msg.id} className={`tutor-msg ${msg.role}`}>
-                {msg.quote ? (
-                  <div className="tutor-msg-quote">
-                    <Quote size={11} /> {msg.quote.slice(0, 90)}
-                    {msg.quote.length > 90 ? "…" : ""}
-                  </div>
-                ) : null}
-                {msg.role === "assistant" ? (
-                  <Markdown className="tutor-md">{msg.content}</Markdown>
-                ) : (
-                  <p className="tutor-user-text">{msg.content}</p>
-                )}
-                {msg.role === "assistant" ? (
-                  <div className="tutor-msg-foot">
-                    {isSupplemented ? (
-                      <button
-                        type="button"
-                        className="tutor-distill-btn done"
-                        onClick={() =>
-                          document
-                            .getElementById(`supplement-${msg.supplementedId}`)
-                            ?.scrollIntoView({ behavior: "smooth", block: "center" })
-                        }
-                      >
-                        <Check size={13} /> 已补充到本课 · 定位查看
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="tutor-distill-btn"
-                        disabled={Boolean(distillingId)}
-                        onClick={() => distillMessage(msg)}
-                      >
-                        {distillingId === msg.id ? (
-                          <Loader2 size={13} className="spin" />
-                        ) : (
-                          <BookPlus size={13} />
-                        )}
-                        {distillingId === msg.id ? "正在提炼进讲义…" : "补充到本课内容"}
-                      </button>
-                    )}
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
-          {asking ? (
-            <div className="tutor-msg assistant thinking">
-              <Loader2 size={14} className="spin" /> 导师正在结合本课内容组织解答…
+        <div className="tutor-toolbar">
+          {isPanel && onLayoutModeChange ? (
+            <div className="tutor-mode-switch" role="group" aria-label="答疑窗口布局">
+              <button
+                type="button"
+                className={layoutMode === "drawer" ? "active" : ""}
+                onClick={() => onLayoutModeChange("drawer")}
+                title="右侧宽栏抽屉（740px）"
+              >
+                <PanelRight size={14} /> <span>宽栏</span>
+              </button>
+              {canSplit ? (
+                <button
+                  type="button"
+                  className={layoutMode === "split" ? "active" : ""}
+                  onClick={() => onLayoutModeChange("split")}
+                  title="与讲义左右并排对照阅读"
+                >
+                  <Columns2 size={14} /> <span>并排</span>
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className={layoutMode === "wide" ? "active" : ""}
+                onClick={() => onLayoutModeChange("wide")}
+                title="居中超宽深读视图（1020px）"
+              >
+                <Maximize2 size={14} /> <span>全宽</span>
+              </button>
             </div>
           ) : null}
-        </div>
-      )}
 
-      {pendingQuote ? (
-        <div className="tutor-quote-draft">
-          <Quote size={13} />
-          <span>「{pendingQuote.slice(0, 110)}{pendingQuote.length > 110 ? "…" : ""}」</span>
-          <button type="button" onClick={onClearQuote} aria-label="移除引用">
-            <X size={13} />
-          </button>
-        </div>
-      ) : null}
-
-      <form
-        className="tutor-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          ask();
-        }}
-      >
-        <textarea
-          ref={inputRef}
-          value={question}
-          onChange={(event) => setQuestion(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              ask();
-            }
-          }}
-          placeholder={
-            pendingQuote
-              ? "针对这段选文，你哪里没看懂？（回车发送）"
-              : "输入你不理解的概念、公式或场景问题…（回车发送）"
-          }
-          rows={2}
-          disabled={!aiEnabled || asking}
-        />
-        <div className="tutor-form-foot">
-          {pendingQuote ? (
+          {!isPanel && onOpenPanel ? (
             <button
               type="button"
-              className="text-link"
-              disabled={!aiEnabled || asking}
-              onClick={() => ask("请用通俗易懂的话解释这段话，并举一个具体例子。")}
+              className="btn btn-secondary btn-sm"
+              onClick={onOpenPanel}
+              title="以独立宽栏或左右并排模式打开，边看讲义边追问"
             >
-              直接请导师通俗解释这段选文
+              <Columns2 size={14} /> 独立宽窗 / 并排对照
             </button>
-          ) : (
-            <small>Shift + Enter 换行</small>
-          )}
-          <button
-            type="submit"
-            className="btn btn-primary btn-sm"
-            disabled={!aiEnabled || asking || !question.trim()}
-          >
-            {asking ? <Loader2 size={13} className="spin" /> : <CornerDownLeft size={13} />}
-            提问
-          </button>
+          ) : null}
+
+          {messages.length > 0 ? (
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={clearHistory}
+              title="清空对话记录（保留已补充讲义）"
+            >
+              <Trash2 size={15} />
+            </button>
+          ) : null}
+
+          {isPanel && onClose ? (
+            <button
+              type="button"
+              className="icon-btn tutor-close-btn"
+              onClick={onClose}
+              title="收起答疑面板 (Esc)"
+              aria-label="收起答疑面板"
+            >
+              <X size={17} />
+            </button>
+          ) : null}
         </div>
-      </form>
+      </header>
+
+      <div className="tutor-body" ref={listRef}>
+        {messages.length === 0 ? (
+          <div className="tutor-empty">
+            <p className="tutor-lead">
+              遇到不理解的概念、公式推导或工程边界问题时直接发问；阅读讲义时也可以<strong>直接划词选中句子</strong>点「问随堂导师」。读懂后点击解答下方的<strong>「补充到本课内容」</strong>，系统会自动提炼为结构化讲义与间隔复习记忆卡。
+            </p>
+
+            {!aiEnabled ? (
+              <p className="inline-note">
+                当前实例未配置 `AI_API_KEY`，配置后即可开启随堂答疑与自动讲义提炼。
+              </p>
+            ) : null}
+
+            <div className="tutor-starters">
+              {QUICK_PROMPTS.map(({ tag, prompt }) => (
+                <button
+                  type="button"
+                  key={prompt}
+                  className="tutor-starter"
+                  disabled={!aiEnabled || asking}
+                  onClick={() => ask(prompt)}
+                >
+                  <span className="tutor-starter-tag">{tag}</span>
+                  <strong>{prompt}</strong>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="tutor-thread">
+            {!aiEnabled ? (
+              <p className="inline-note">
+                当前实例未配置 `AI_API_KEY`，配置后即可继续追问与提炼讲义。
+              </p>
+            ) : null}
+
+            {messages.map((msg) => {
+              const isSupplemented = msg.supplementedId && supplementIds.has(msg.supplementedId);
+              return (
+                <article key={msg.id} className={`tutor-msg ${msg.role}`}>
+                  <div className="tutor-msg-meta">
+                    <span className="tutor-role-badge">
+                      {msg.role === "assistant" ? "随堂导师解析" : "我的追问"}
+                    </span>
+                    {msg.role === "assistant" && isSupplemented ? (
+                      <span className="tutor-archived-flag">已归档入讲义</span>
+                    ) : null}
+                  </div>
+
+                  {msg.quote ? (
+                    <blockquote className="tutor-msg-quote">
+                      <Quote size={13} />
+                      <span>
+                        {msg.quote.slice(0, 260)}
+                        {msg.quote.length > 260 ? "…" : ""}
+                      </span>
+                    </blockquote>
+                  ) : null}
+
+                  {msg.role === "assistant" ? (
+                    <Markdown className="tutor-md">{msg.content}</Markdown>
+                  ) : (
+                    <p className="tutor-user-text">{msg.content}</p>
+                  )}
+
+                  {msg.role === "assistant" ? (
+                    <footer className="tutor-msg-foot">
+                      <span className="tutor-msg-hint">
+                        {isSupplemented
+                          ? "该解答已提炼编入本课正文与复习卡"
+                          : "觉得这段解释很有帮助？一键沉淀进课程正文"}
+                      </span>
+                      {isSupplemented ? (
+                        <button
+                          type="button"
+                          className="tutor-distill-btn done"
+                          onClick={() => locateSupplement(msg.supplementedId)}
+                        >
+                          <Check size={14} /> 已补充到本课 · 定位讲义查看
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="tutor-distill-btn"
+                          disabled={Boolean(distillingId)}
+                          onClick={() => distillMessage(msg)}
+                        >
+                          {distillingId === msg.id ? (
+                            <Loader2 size={14} className="spin" />
+                          ) : (
+                            <BookPlus size={14} />
+                          )}
+                          {distillingId === msg.id ? "正在提炼进讲义…" : "补充到本课内容"}
+                        </button>
+                      )}
+                    </footer>
+                  ) : null}
+                </article>
+              );
+            })}
+
+            {asking ? (
+              <div className="tutor-msg assistant thinking">
+                <Loader2 size={16} className="spin" /> 导师正在结合本课上下文组织解答…
+              </div>
+            ) : null}
+          </div>
+        )}
+      </div>
+
+      <div className="tutor-composer">
+        {pendingQuote ? (
+          <div className="tutor-quote-draft">
+            <div className="tutor-quote-draft-top">
+              <Quote size={14} />
+              <span>
+                引用讲义选段：「{pendingQuote.slice(0, 220)}
+                {pendingQuote.length > 220 ? "…" : ""}」
+              </span>
+              <button type="button" onClick={onClearQuote} aria-label="移除引用" title="移除引用">
+                <X size={14} />
+              </button>
+            </div>
+            <div className="tutor-quote-quick">
+              <button
+                type="button"
+                disabled={!aiEnabled || asking}
+                onClick={() => ask("请用通俗易懂的话解释这段话，并举一个具体例子。")}
+              >
+                请通俗解释这段选文并举例
+              </button>
+              <button
+                type="button"
+                disabled={!aiEnabled || asking}
+                onClick={() => ask("这段话背后的核心原理是什么？实际应用时要注意什么边界条件？")}
+              >
+                拆解背后原理与工程边界
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        <form
+          className="tutor-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            ask();
+          }}
+        >
+          <textarea
+            ref={inputRef}
+            value={question}
+            onChange={(event) => setQuestion(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                ask();
+              }
+            }}
+            placeholder={
+              pendingQuote
+                ? "针对上面选中的这段讲义，补充你想追问的具体细节…（回车直接发送）"
+                : "输入你不理解的概念、公式推导或实际落地场景问题…（Enter 发送，Shift + Enter 换行）"
+            }
+            rows={isPanel ? 3 : 2}
+            disabled={!aiEnabled || asking}
+          />
+          <div className="tutor-form-foot">
+            <small>
+              {isPanel
+                ? "支持 Markdown 代码与公式排版 · 按 Esc 可随时收起面板回到原文"
+                : "Enter 发送 · Shift + Enter 换行 · 也可点右上角「独立宽窗 / 并排对照」边读边问"}
+            </small>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={!aiEnabled || asking || !question.trim()}
+            >
+              {asking ? <Loader2 size={15} className="spin" /> : <CornerDownLeft size={15} />}
+              向导师提问
+            </button>
+          </div>
+        </form>
+      </div>
     </section>
   );
 }

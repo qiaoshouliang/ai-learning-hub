@@ -8,12 +8,15 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
+  Columns2,
   ExternalLink,
   Lightbulb,
   Loader2,
   Lock,
   MessageSquarePlus,
+  MessageSquareText,
   NotebookPen,
+  PanelRightOpen,
   RotateCcw,
   Save,
   Target,
@@ -26,7 +29,19 @@ import Markdown from "../components/Markdown.jsx";
 import ConceptVisual from "../components/ConceptVisual.jsx";
 import LessonTutor, { LessonSupplements } from "../components/LessonTutor.jsx";
 
-function Quiz({ questions = [], lessonId, onFinish, existingScore = null }) {
+const TUTOR_LAYOUT_KEY = "ai-hub-tutor-layout";
+
+function readInitialTutorLayout() {
+  try {
+    const saved = window.localStorage.getItem(TUTOR_LAYOUT_KEY);
+    if (saved === "drawer" || saved === "split" || saved === "wide") return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return "drawer";
+}
+
+function Quiz({ questions = [], lessonId, onFinish, onOpenTutor, existingScore = null }) {
   const [index, setIndex] = useState(0);
   const [selected, setSelected] = useState(null);
   const [revealed, setRevealed] = useState(false);
@@ -102,13 +117,20 @@ function Quiz({ questions = [], lessonId, onFinish, existingScore = null }) {
             {score === total
               ? "概念掌握得很扎实。现在标记完成课程，24 小时后将自动排入间隔复习。"
               : score >= Math.ceil(total * 0.6)
-                ? "核心概念已经建立。建议针对错题在右侧向随堂导师追问一句，彻底弄清边界后再完成本课。"
-                : "先别急着赶进度。可以把不确定的段落选中问问随堂导师，理解透彻后再重测一次。"}
+                ? "核心概念已经建立。建议针对不确定的题目打开随堂答疑追问一句，彻底弄清边界后再完成本课。"
+                : "先别急着赶进度。可以把模糊的概念或错题发给随堂导师拆解，理解透彻后再重测一次。"}
           </p>
         </div>
-        <button className="btn btn-ghost btn-sm" type="button" onClick={restart}>
-          <RotateCcw size={15} /> 再测一次
-        </button>
+        <div className="quiz-result-actions">
+          {!perfect && onOpenTutor ? (
+            <button className="btn btn-secondary btn-sm" type="button" onClick={onOpenTutor}>
+              <MessageSquareText size={15} /> 追问随堂导师
+            </button>
+          ) : null}
+          <button className="btn btn-ghost btn-sm" type="button" onClick={restart}>
+            <RotateCcw size={15} /> 再测一次
+          </button>
+        </div>
       </div>
     );
   }
@@ -200,9 +222,49 @@ export default function LessonPage() {
   const [tutorMessages, setTutorMessages] = useState([]);
   const [supplements, setSupplements] = useState([]);
   const [pendingQuote, setPendingQuote] = useState("");
+  const [tutorDraft, setTutorDraft] = useState("");
+  const [tutorOpen, setTutorOpen] = useState(false);
+  const [tutorLayout, setTutorLayout] = useState(readInitialTutorLayout);
+  const [canSplit, setCanSplit] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 1120 : true,
+  );
+  const [inlineTutorInView, setInlineTutorInView] = useState(false);
   const [selectionFloating, setSelectionFloating] = useState(null);
   const noteRef = useRef("");
   const articleRef = useRef(null);
+  const inlineTutorAnchorRef = useRef(null);
+
+  const effectiveTutorLayout = tutorLayout === "split" && !canSplit ? "drawer" : tutorLayout;
+  const isSplitOpen = tutorOpen && effectiveTutorLayout === "split";
+  const isOverlayOpen = tutorOpen && effectiveTutorLayout !== "split";
+
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 1120px)");
+    const update = () => setCanSplit(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    if (!tutorOpen) return undefined;
+    function onKeyDown(event) {
+      if (event.key === "Escape") {
+        setTutorOpen(false);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [tutorOpen]);
+
+  useEffect(() => {
+    if (!isOverlayOpen) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isOverlayOpen]);
 
   useEffect(() => {
     let alive = true;
@@ -213,6 +275,7 @@ export default function LessonPage() {
     setQuizDone(false);
     setQuizScore(null);
     setPendingQuote("");
+    setTutorDraft("");
     setSelectionFloating(null);
     api(`/api/lessons/${id}`)
       .then((result) => {
@@ -253,6 +316,19 @@ export default function LessonPage() {
   }, [payload]);
 
   useEffect(() => {
+    const node = inlineTutorAnchorRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        setInlineTutorInView(Boolean(entries[0]?.isIntersecting));
+      },
+      { threshold: 0.15 },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [payload, isSplitOpen]);
+
+  useEffect(() => {
     function handleSelection() {
       const selection = window.getSelection();
       if (!selection || selection.isCollapsed || !articleRef.current) {
@@ -266,6 +342,10 @@ export default function LessonPage() {
       }
       const anchor = selection.anchorNode;
       if (!anchor || !articleRef.current.contains(anchor)) {
+        setSelectionFloating(null);
+        return;
+      }
+      if (inlineTutorAnchorRef.current?.contains(anchor)) {
         setSelectionFloating(null);
         return;
       }
@@ -290,12 +370,38 @@ export default function LessonPage() {
     };
   }, []);
 
+  function changeTutorLayout(nextMode) {
+    setTutorLayout(nextMode);
+    try {
+      window.localStorage.setItem(TUTOR_LAYOUT_KEY, nextMode);
+    } catch {
+      // ignore storage errors
+    }
+  }
+
   function quoteSelectionToTutor() {
     if (!selectionFloating?.text) return;
     setPendingQuote(selectionFloating.text);
     setSelectionFloating(null);
     window.getSelection()?.removeAllRanges();
-    document.getElementById("lesson-tutor")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    setTutorOpen(true);
+  }
+
+  function locateSupplement(supplementId) {
+    if (isOverlayOpen) {
+      setTutorOpen(false);
+    }
+    window.setTimeout(() => {
+      document
+        .getElementById(`supplement-${supplementId}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 60);
+  }
+
+  function handleSupplementsChange(nextSupplements, nextMessages) {
+    setSupplements(nextSupplements || []);
+    if (nextMessages) setTutorMessages(nextMessages);
+    refresh({ silent: true });
   }
 
   function onQuizFinish(score) {
@@ -384,6 +490,7 @@ export default function LessonPage() {
   const completed = progress?.status === "completed";
   const canComplete = lesson.quiz.length === 0 || quizDone;
   const aiEnabled = Boolean(payload.ai?.enabled ?? appData?.ai?.enabled);
+  const qaTurnCount = tutorMessages.filter((item) => item.role === "assistant").length;
   const extraKeyPoints = supplements
     .map((item) => ({ id: item.id, text: item.keyPoint }))
     .filter((item) => item.text);
@@ -408,7 +515,7 @@ export default function LessonPage() {
   }
 
   return (
-    <div className="lesson-page">
+    <div className={`lesson-page ${isSplitOpen ? "is-split-tutor" : ""}`}>
       <div className="reading-progress" style={{ width: `${readProgress}%` }} />
 
       {selectionFloating ? (
@@ -425,9 +532,21 @@ export default function LessonPage() {
         </button>
       ) : null}
 
-      <Link to="/path" className="back-link">
-        <ChevronLeft size={16} /> 返回课程目录
-      </Link>
+      <div className="lesson-topbar">
+        <Link to="/path" className="back-link">
+          <ChevronLeft size={16} /> 返回课程目录
+        </Link>
+
+        <button
+          type="button"
+          className={`btn btn-sm ${tutorOpen ? "btn-primary" : "btn-secondary"} lesson-tutor-trigger`}
+          onClick={() => setTutorOpen((open) => !open)}
+        >
+          <PanelRightOpen size={15} />
+          <span>{tutorOpen ? "收起随堂答疑" : "随堂答疑 · 宽屏席"}</span>
+          {qaTurnCount > 0 ? <em>{qaTurnCount}</em> : null}
+        </button>
+      </div>
 
       <header className="lesson-header">
         <div className="lesson-badges">
@@ -465,13 +584,44 @@ export default function LessonPage() {
           <LessonSupplements
             lessonId={lesson.id}
             supplements={supplements}
-            onChange={(nextSupplements, nextMessages) => {
-              setSupplements(nextSupplements || []);
-              if (nextMessages) setTutorMessages(nextMessages);
-              refresh({ silent: true });
-            }}
+            onChange={handleSupplementsChange}
             notify={notify}
           />
+
+          <div ref={inlineTutorAnchorRef} className="inline-tutor-anchor">
+            {isSplitOpen ? (
+              <div className="inline-tutor-docked-note">
+                <span>
+                  <Columns2 size={15} /> 随堂答疑当前已在右侧并排展开，方便对照讲义阅读。
+                </span>
+                <button
+                  type="button"
+                  className="text-link"
+                  onClick={() => setTutorOpen(false)}
+                >
+                  切回正文宽栏内嵌
+                </button>
+              </div>
+            ) : (
+              <LessonTutor
+                lessonId={lesson.id}
+                lessonTitle={lesson.title}
+                aiEnabled={aiEnabled}
+                messages={tutorMessages}
+                supplements={supplements}
+                pendingQuote={pendingQuote}
+                onClearQuote={() => setPendingQuote("")}
+                question={tutorDraft}
+                onQuestionChange={setTutorDraft}
+                onMessagesChange={setTutorMessages}
+                onSupplementsChange={handleSupplementsChange}
+                onLocateSupplement={locateSupplement}
+                variant="inline"
+                onOpenPanel={() => setTutorOpen(true)}
+                notify={notify}
+              />
+            )}
+          </div>
 
           <section className="keypoints-box">
             <div className="keypoints-head">
@@ -521,6 +671,7 @@ export default function LessonPage() {
               questions={lesson.quiz}
               lessonId={lesson.id}
               onFinish={onQuizFinish}
+              onOpenTutor={() => setTutorOpen(true)}
               existingScore={progress?.quizScore ?? null}
             />
           </section>
@@ -594,117 +745,195 @@ export default function LessonPage() {
           ) : null}
         </article>
 
-        <aside className="lesson-rail">
-          <LessonTutor
-            lessonId={lesson.id}
-            aiEnabled={aiEnabled}
-            messages={tutorMessages}
-            supplements={supplements}
-            pendingQuote={pendingQuote}
-            onClearQuote={() => setPendingQuote("")}
-            onMessagesChange={setTutorMessages}
-            onSupplementsChange={(nextSupplements, nextMessages) => {
-              setSupplements(nextSupplements || []);
-              if (nextMessages) setTutorMessages(nextMessages);
-              refresh({ silent: true });
-            }}
-            notify={notify}
-          />
-
-          <section className="card rail-card">
-            <p className="eyebrow">本课目标</p>
-            <h3>学完能够掌握</h3>
-            <ul className="objective-list">
-              {lesson.objectives.map((objective, index) => (
-                <li key={objective}>
-                  <span>{index + 1}</span>
-                  {objective}
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          <section className="card rail-card notes-card">
-            <div className="note-head">
-              <div>
-                <p className="eyebrow">读书札记</p>
-                <h3>
-                  <NotebookPen size={16} /> 我的笔记
-                </h3>
-              </div>
-              {noteSaving ? <Loader2 size={15} className="spin" /> : null}
-            </div>
-            <textarea
-              value={note}
-              onChange={(event) => {
-                setNote(event.target.value);
-                setNoteDirty(event.target.value !== noteRef.current);
-              }}
-              placeholder="用自己的话记一句总结，或记下待实践的想法…"
-              rows={5}
-              maxLength={20000}
+        {isSplitOpen ? (
+          <aside className="lesson-split-pane">
+            <LessonTutor
+              lessonId={lesson.id}
+              lessonTitle={lesson.title}
+              aiEnabled={aiEnabled}
+              messages={tutorMessages}
+              supplements={supplements}
+              pendingQuote={pendingQuote}
+              onClearQuote={() => setPendingQuote("")}
+              question={tutorDraft}
+              onQuestionChange={setTutorDraft}
+              onMessagesChange={setTutorMessages}
+              onSupplementsChange={handleSupplementsChange}
+              onLocateSupplement={locateSupplement}
+              variant="panel"
+              layoutMode="split"
+              canSplit={canSplit}
+              onLayoutModeChange={changeTutorLayout}
+              onClose={() => setTutorOpen(false)}
+              autoFocus
+              notify={notify}
             />
-            <div className="note-foot">
-              <small>
-                {noteDirty
-                  ? "有未保存的修改"
-                  : noteSavedAt
-                    ? `已保存 ${noteSavedAt.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`
-                    : "支持 Markdown"}
-              </small>
+          </aside>
+        ) : (
+          <aside className="lesson-rail">
+            <section className="card rail-card rail-tutor-launcher">
+              <div className="rail-tutor-launcher-top">
+                <div>
+                  <p className="eyebrow">随堂答疑</p>
+                  <h3>宽屏研讨与划词追问</h3>
+                </div>
+                {qaTurnCount > 0 ? <span className="tutor-count-pill">{qaTurnCount} 轮</span> : null}
+              </div>
+              <p>
+                选中正文任意句子即可发问；支持宽栏抽屉、左右并排对照与全宽深读三种模式。
+              </p>
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => saveNote()}
-                disabled={noteSaving || !noteDirty}
+                className="btn btn-secondary btn-sm rail-tutor-open-btn"
+                onClick={() => setTutorOpen(true)}
               >
-                <Save size={14} /> 保存
+                <MessageSquareText size={14} /> 打开随堂答疑席
               </button>
-            </div>
-          </section>
+            </section>
 
-          <section className="card rail-card stage-mini-card">
-            <div className="rail-stage-head">
-              <span className="stage-tag" style={{ "--stage-color": stage.color }}>
-                {stage.title}
-              </span>
-              <strong>{stage.progress.percent}%</strong>
-            </div>
-            <div className="mini-track">
-              <span style={{ width: `${stage.progress.percent}%` }} />
-            </div>
-            <p>
-              本阶段已完成 {stage.progress.completed}/{stage.progress.total} 课（达 70% 解锁下一阶段）。
-            </p>
-            <Link to="/path" className="text-link">
-              查看完整目录 <ArrowRight size={14} />
-            </Link>
-          </section>
+            <section className="card rail-card">
+              <p className="eyebrow">本课目标</p>
+              <h3>学完能够掌握</h3>
+              <ul className="objective-list">
+                {lesson.objectives.map((objective, index) => (
+                  <li key={objective}>
+                    <span>{index + 1}</span>
+                    {objective}
+                  </li>
+                ))}
+              </ul>
+            </section>
 
-          <div className="lesson-nav">
-            {previous ? (
-              <Link to={`/lesson/${previous.id}`} className="lesson-nav-item">
-                <ChevronLeft size={16} />
-                <span>
-                  <small>上一课</small>
-                  <strong>{previous.title}</strong>
+            <section className="card rail-card notes-card">
+              <div className="note-head">
+                <div>
+                  <p className="eyebrow">读书札记</p>
+                  <h3>
+                    <NotebookPen size={16} /> 我的笔记
+                  </h3>
+                </div>
+                {noteSaving ? <Loader2 size={15} className="spin" /> : null}
+              </div>
+              <textarea
+                value={note}
+                onChange={(event) => {
+                  setNote(event.target.value);
+                  setNoteDirty(event.target.value !== noteRef.current);
+                }}
+                placeholder="用自己的话记一句总结，或记下待实践的想法…"
+                rows={5}
+                maxLength={20000}
+              />
+              <div className="note-foot">
+                <small>
+                  {noteDirty
+                    ? "有未保存的修改"
+                    : noteSavedAt
+                      ? `已保存 ${noteSavedAt.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`
+                      : "支持 Markdown"}
+                </small>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => saveNote()}
+                  disabled={noteSaving || !noteDirty}
+                >
+                  <Save size={14} /> 保存
+                </button>
+              </div>
+            </section>
+
+            <section className="card rail-card stage-mini-card">
+              <div className="rail-stage-head">
+                <span className="stage-tag" style={{ "--stage-color": stage.color }}>
+                  {stage.title}
                 </span>
+                <strong>{stage.progress.percent}%</strong>
+              </div>
+              <div className="mini-track">
+                <span style={{ width: `${stage.progress.percent}%` }} />
+              </div>
+              <p>
+                本阶段已完成 {stage.progress.completed}/{stage.progress.total} 课（达 70% 解锁下一阶段）。
+              </p>
+              <Link to="/path" className="text-link">
+                查看完整目录 <ArrowRight size={14} />
               </Link>
-            ) : (
-              <span />
-            )}
-            {next ? (
-              <Link to={`/lesson/${next.id}`} className="lesson-nav-item right">
-                <span>
-                  <small>下一课</small>
-                  <strong>{next.title}</strong>
-                </span>
-                <ChevronRight size={16} />
-              </Link>
-            ) : null}
-          </div>
-        </aside>
+            </section>
+
+            <div className="lesson-nav">
+              {previous ? (
+                <Link to={`/lesson/${previous.id}`} className="lesson-nav-item">
+                  <ChevronLeft size={16} />
+                  <span>
+                    <small>上一课</small>
+                    <strong>{previous.title}</strong>
+                  </span>
+                </Link>
+              ) : (
+                <span />
+              )}
+              {next ? (
+                <Link to={`/lesson/${next.id}`} className="lesson-nav-item right">
+                  <span>
+                    <small>下一课</small>
+                    <strong>{next.title}</strong>
+                  </span>
+                  <ChevronRight size={16} />
+                </Link>
+              ) : null}
+            </div>
+          </aside>
+        )}
       </div>
+
+      {!tutorOpen && !inlineTutorInView ? (
+        <button
+          type="button"
+          className="tutor-fab"
+          onClick={() => setTutorOpen(true)}
+          title="打开宽屏随堂答疑席"
+        >
+          <MessageSquareText size={17} />
+          <span>随堂答疑</span>
+          {qaTurnCount > 0 ? <em>{qaTurnCount}</em> : null}
+        </button>
+      ) : null}
+
+      {isOverlayOpen ? (
+        <div
+          className={`tutor-sheet-backdrop mode-${effectiveTutorLayout}`}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setTutorOpen(false);
+            }
+          }}
+        >
+          <div className={`tutor-sheet-shell mode-${effectiveTutorLayout}`}>
+            <LessonTutor
+              lessonId={lesson.id}
+              lessonTitle={lesson.title}
+              aiEnabled={aiEnabled}
+              messages={tutorMessages}
+              supplements={supplements}
+              pendingQuote={pendingQuote}
+              onClearQuote={() => setPendingQuote("")}
+              question={tutorDraft}
+              onQuestionChange={setTutorDraft}
+              onMessagesChange={setTutorMessages}
+              onSupplementsChange={handleSupplementsChange}
+              onLocateSupplement={locateSupplement}
+              variant="panel"
+              layoutMode={effectiveTutorLayout}
+              canSplit={canSplit}
+              onLayoutModeChange={changeTutorLayout}
+              onClose={() => setTutorOpen(false)}
+              autoFocus
+              notify={notify}
+            />
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
