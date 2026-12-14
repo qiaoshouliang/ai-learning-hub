@@ -773,7 +773,9 @@ export default function FeedPage() {
                   : entry.ok
                     ? "正常"
                     : entry.skipped
-                      ? "待配密钥"
+                      ? entry.kind === "x"
+                        ? "待配密钥"
+                        : "网络跳过"
                       : entry.lastRun
                         ? "失败"
                         : "待同步";

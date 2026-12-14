@@ -354,7 +354,9 @@ export async function fetchBingNewsSource(source, { days = 30, limit = 18 } = {}
   if (!response.ok) throw new Error(`Bing News HTTP ${response.status}`);
   const xml = await response.text();
   if (!xml.trim().startsWith("<?xml") && !xml.includes("<rss")) {
-    throw new Error("Bing News 未返回有效 RSS");
+    const err = new Error("当前网络环境未返回必应国际新闻 RSS（国内云主机直连受限，本机环境自动生效）");
+    err.skipped = true;
+    throw err;
   }
   const parsed = await rssParser.parseString(xml);
   const nowMs = Date.now();
@@ -455,13 +457,26 @@ export async function fetchHnSource(source, { days = 30, limit = 20 } = {}) {
 }
 
 export async function fetchHfDailyPapersSource(source, { days = 30, limit = 24, filterTerms = [] } = {}) {
-  const response = await fetch("https://huggingface.co/api/daily_papers?limit=60", {
-    signal: AbortSignal.timeout(14000),
-    headers: { "User-Agent": "AI-Learning-Hub/1.4" },
-  });
-  if (!response.ok) throw new Error(`HF Daily Papers HTTP ${response.status}`);
-  const list = await response.json();
-  if (!Array.isArray(list)) return [];
+  const endpoints = [
+    "https://huggingface.co/api/daily_papers?limit=60",
+    "https://hf-mirror.com/api/daily_papers?limit=60",
+  ];
+  let list = null;
+  let lastErr = null;
+  for (const endpoint of endpoints) {
+    try {
+      const response = await fetch(endpoint, {
+        signal: AbortSignal.timeout(9000),
+        headers: { "User-Agent": "AI-Learning-Hub/1.4" },
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      list = await response.json();
+      if (Array.isArray(list)) break;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  if (!Array.isArray(list)) throw new Error(`HF Daily Papers 不可达: ${lastErr?.message || "unknown"}`);
 
   const nowMs = Date.now();
   const maxAgeMs = days * 86_400_000;

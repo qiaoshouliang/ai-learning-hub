@@ -84,6 +84,22 @@ export const DEFAULT_SOURCES = [
     enabled: true,
   },
   {
+    id: "sportsvideo-svg",
+    name: "Sports Video Group · 赛事追踪与制播",
+    kind: "rss",
+    url: "https://www.sportsvideo.org/feed/",
+    color: "#0284c7",
+    enabled: true,
+  },
+  {
+    id: "devto-ai-cv",
+    name: "Dev.to · 近30天AI与视觉工程热帖",
+    kind: "devto",
+    tag: "ai",
+    color: "#0d9488",
+    enabled: true,
+  },
+  {
     id: "sportspro",
     name: "SportsPro · 体育科技",
     kind: "rss",
@@ -255,7 +271,7 @@ export function ensureSources() {
   }
 
   // Merge newly introduced default sources if missing from an older installation
-  if (!byId.has("sportspro") || !byId.has("bing-sports-competitors")) {
+  if (!byId.has("sportspro") || !byId.has("bing-sports-competitors") || !byId.has("sportsvideo-svg")) {
     const customRsshub = Boolean(process.env.RSSHUB_BASE && !process.env.RSSHUB_BASE.includes("rsshub.app"));
     if (!customRsshub) {
       for (const id of ["x-openai", "x-anthropic", "x-karpathy"]) {
@@ -522,7 +538,16 @@ async function fetchText(url) {
 }
 
 async function fetchRssSource(source, url) {
-  const text = await fetchText(url);
+  let text = "";
+  try {
+    text = await fetchText(url);
+  } catch (err) {
+    if (url.includes("://huggingface.co/")) {
+      text = await fetchText(url.replace("://huggingface.co/", "://hf-mirror.com/"));
+    } else {
+      throw err;
+    }
+  }
   const parsed = await parser.parseString(text);
   const items = (parsed.items || [])
     .slice(0, 30)
