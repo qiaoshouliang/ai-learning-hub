@@ -91,7 +91,7 @@ function createWindow() {
     minWidth: 760,
     minHeight: 540,
     title: "AI 学习",
-    backgroundColor: "#070b14",
+    backgroundColor: "#f4f0e8",
     titleBarStyle: "default",
     resizable: true,
     maximizable: true,
@@ -116,6 +116,14 @@ function createWindow() {
     if (String(validatedURL || "").startsWith("data:")) return;
     mainWindow?.show();
     mainWindow?.loadURL(offlineHtml(currentAppUrl(), `${errorDescription} (${errorCode})`));
+  });
+
+  mainWindow.webContents.on("did-navigate", (_event, url, httpResponseCode, httpStatusText) => {
+    if (String(url || "").startsWith("data:")) return;
+    if (httpResponseCode >= 502) {
+      mainWindow?.show();
+      mainWindow?.loadURL(offlineHtml(currentAppUrl(), `服务网关暂时异常 (HTTP ${httpResponseCode} ${httpStatusText || ""})`));
+    }
   });
 
   initUpdater(mainWindow, currentAppUrl);

@@ -10,6 +10,19 @@ function flattenText(node) {
   return "";
 }
 
+function normalizeCjkStrong(markdown) {
+  if (!markdown) return "";
+  return String(markdown)
+    .split(/(```[\s\S]*?```|`[^`\n]+`)/g)
+    .map((segment, index) => {
+      if (index % 2 === 1) return segment;
+      return segment
+        .replace(/([\u4e00-\u9fff])(\*\*[“‘"'（(【《〈[{])/g, "$1 $2")
+        .replace(/([”’"'）)】》〉\]}]\*\*)(?=[\u4e00-\u9fff])/g, "$1 ");
+    })
+    .join("");
+}
+
 function CodeBlock({ children, ...props }) {
   const [copied, setCopied] = useState(false);
   const text = flattenText(children);
@@ -49,7 +62,7 @@ export default function Markdown({ children, className = "" }) {
           pre: CodeBlock,
         }}
       >
-        {children || ""}
+        {normalizeCjkStrong(children)}
       </ReactMarkdown>
     </div>
   );

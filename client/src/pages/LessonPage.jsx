@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link, useParams } from "react-router-dom";
 import {
   ArrowRight,
@@ -516,21 +517,25 @@ export default function LessonPage() {
 
   return (
     <div className={`lesson-page ${isSplitOpen ? "is-split-tutor" : ""}`}>
-      <div className="reading-progress" style={{ width: `${readProgress}%` }} />
-
-      {selectionFloating ? (
-        <button
-          type="button"
-          className="selection-ask-pop"
-          style={{ top: `${selectionFloating.top}px`, left: `${selectionFloating.left}px` }}
-          onMouseDown={(event) => {
-            event.preventDefault();
-            quoteSelectionToTutor();
-          }}
-        >
-          <MessageSquarePlus size={14} /> 问随堂导师
-        </button>
-      ) : null}
+      {createPortal(
+        <>
+          <div className="reading-progress" style={{ width: `${readProgress}%` }} />
+          {selectionFloating ? (
+            <button
+              type="button"
+              className="selection-ask-pop"
+              style={{ top: `${selectionFloating.top}px`, left: `${selectionFloating.left}px` }}
+              onMouseDown={(event) => {
+                event.preventDefault();
+                quoteSelectionToTutor();
+              }}
+            >
+              <MessageSquarePlus size={14} /> 问随堂导师
+            </button>
+          ) : null}
+        </>,
+        document.body,
+      )}
 
       <div className="lesson-topbar">
         <Link to="/path" className="back-link">
@@ -887,53 +892,58 @@ export default function LessonPage() {
         )}
       </div>
 
-      {!tutorOpen && !inlineTutorInView ? (
-        <button
-          type="button"
-          className="tutor-fab"
-          onClick={() => setTutorOpen(true)}
-          title="打开宽屏随堂答疑席"
-        >
-          <MessageSquareText size={17} />
-          <span>随堂答疑</span>
-          {qaTurnCount > 0 ? <em>{qaTurnCount}</em> : null}
-        </button>
-      ) : null}
+      {createPortal(
+        <>
+          {!tutorOpen && !inlineTutorInView ? (
+            <button
+              type="button"
+              className="tutor-fab"
+              onClick={() => setTutorOpen(true)}
+              title="打开宽屏随堂答疑席"
+            >
+              <MessageSquareText size={17} />
+              <span>随堂答疑</span>
+              {qaTurnCount > 0 ? <em>{qaTurnCount}</em> : null}
+            </button>
+          ) : null}
 
-      {isOverlayOpen ? (
-        <div
-          className={`tutor-sheet-backdrop mode-${effectiveTutorLayout}`}
-          onClick={(event) => {
-            if (event.target === event.currentTarget) {
-              setTutorOpen(false);
-            }
-          }}
-        >
-          <div className={`tutor-sheet-shell mode-${effectiveTutorLayout}`}>
-            <LessonTutor
-              lessonId={lesson.id}
-              lessonTitle={lesson.title}
-              aiEnabled={aiEnabled}
-              messages={tutorMessages}
-              supplements={supplements}
-              pendingQuote={pendingQuote}
-              onClearQuote={() => setPendingQuote("")}
-              question={tutorDraft}
-              onQuestionChange={setTutorDraft}
-              onMessagesChange={setTutorMessages}
-              onSupplementsChange={handleSupplementsChange}
-              onLocateSupplement={locateSupplement}
-              variant="panel"
-              layoutMode={effectiveTutorLayout}
-              canSplit={canSplit}
-              onLayoutModeChange={changeTutorLayout}
-              onClose={() => setTutorOpen(false)}
-              autoFocus
-              notify={notify}
-            />
-          </div>
-        </div>
-      ) : null}
+          {isOverlayOpen ? (
+            <div
+              className={`tutor-sheet-backdrop mode-${effectiveTutorLayout}`}
+              onClick={(event) => {
+                if (event.target === event.currentTarget) {
+                  setTutorOpen(false);
+                }
+              }}
+            >
+              <div className={`tutor-sheet-shell mode-${effectiveTutorLayout}`}>
+                <LessonTutor
+                  lessonId={lesson.id}
+                  lessonTitle={lesson.title}
+                  aiEnabled={aiEnabled}
+                  messages={tutorMessages}
+                  supplements={supplements}
+                  pendingQuote={pendingQuote}
+                  onClearQuote={() => setPendingQuote("")}
+                  question={tutorDraft}
+                  onQuestionChange={setTutorDraft}
+                  onMessagesChange={setTutorMessages}
+                  onSupplementsChange={handleSupplementsChange}
+                  onLocateSupplement={locateSupplement}
+                  variant="panel"
+                  layoutMode={effectiveTutorLayout}
+                  canSplit={canSplit}
+                  onLayoutModeChange={changeTutorLayout}
+                  onClose={() => setTutorOpen(false)}
+                  autoFocus
+                  notify={notify}
+                />
+              </div>
+            </div>
+          ) : null}
+        </>,
+        document.body,
+      )}
     </div>
   );
 }
