@@ -399,6 +399,7 @@ import numpy as np
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.datasets import make_classification
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.frozen import FrozenEstimator
 from sklearn.metrics import brier_score_loss
 from sklearn.model_selection import train_test_split
 
@@ -409,9 +410,9 @@ X, y = make_classification(
 X_train, X_temp, y_train, y_temp = train_test_split(X, y, test_size=0.4, stratify=y, random_state=42)
 X_cal, X_test, y_cal, y_test = train_test_split(X_temp, y_temp, test_size=0.5, stratify=y_temp, random_state=42)
 
-# 训练未校准随机森林，并用独立校准集做 Isotonic 概率校准
+# 训练未校准随机森林，并用 FrozenEstimator + 独立校准集做 Isotonic 概率校准
 rf = RandomForestClassifier(n_estimators=200, max_depth=8, random_state=42).fit(X_train, y_train)
-cal_rf = CalibratedClassifierCV(rf, method="isotonic", cv="prefit").fit(X_cal, y_cal)
+cal_rf = CalibratedClassifierCV(FrozenEstimator(rf), method="isotonic").fit(X_cal, y_cal)
 
 p_raw = rf.predict_proba(X_test)[:, 1]
 p_cal = cal_rf.predict_proba(X_test)[:, 1]
