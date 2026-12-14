@@ -14,7 +14,8 @@ ENV NODE_ENV=production \
 RUN apt-get update && apt-get install -y --no-install-recommends \
       python3 python3-venv libglib2.0-0 libgomp1 \
     && rm -rf /var/lib/apt/lists/* \
-    && python3 -m venv /opt/pyvenv \
+    && python3 -m venv /opt/pyvenv
+RUN /opt/pyvenv/bin/pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple --upgrade pip \
     && /opt/pyvenv/bin/pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch \
     && /opt/pyvenv/bin/pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple \
       numpy pandas scikit-learn scipy pydantic pyyaml fastapi openai python-dotenv opencv-python-headless
