@@ -9222,3 +9222,535 @@ ol {
     font-size: 13px;
   }
 }
+
+/* ==========================================================================
+   Editorial Tables & last30days Pulse Intelligence Workbench
+   ========================================================================== */
+
+.markdown table {
+  display: block;
+  overflow-x: auto;
+  width: 100%;
+  border-collapse: collapse;
+  margin: 20px 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+}
+
+.markdown thead,
+.markdown tbody {
+  width: 100%;
+}
+
+.markdown th,
+.markdown td {
+  border: 1px solid var(--line);
+  padding: 10px 13px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.markdown th {
+  font-weight: 660;
+  color: var(--text);
+  background: var(--panel-2);
+  white-space: nowrap;
+}
+
+.markdown tbody tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--panel-2) 45%, var(--panel));
+}
+
+.feed-window-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.window-pills,
+.sort-pills {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.window-pill,
+.sort-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 7px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 560;
+  transition: all 0.14s ease;
+}
+
+.window-pills.compact .window-pill,
+.sort-pills.compact .sort-pill {
+  padding: 4px 9px;
+  font-size: 12px;
+}
+
+.window-pill em {
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  opacity: 0.78;
+}
+
+.window-pill:hover,
+.sort-pill:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.window-pill.active,
+.sort-pill.active {
+  background: color-mix(in srgb, var(--accent) 11%, var(--panel));
+  border-color: color-mix(in srgb, var(--accent) 46%, var(--line-strong));
+  color: var(--accent);
+  font-weight: 640;
+}
+
+.pulse-metric-pill,
+.pulse-corr-pill,
+.pulse-heat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.pulse-metric-pill {
+  background: var(--panel-2);
+  border: 1px solid var(--line-strong);
+  color: var(--text);
+}
+
+.pulse-corr-pill {
+  background: color-mix(in srgb, var(--green) 11%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--green) 36%, transparent);
+  color: var(--green);
+}
+
+.pulse-heat-pill {
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  color: var(--accent);
+}
+
+.intel-item-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.intel-stream-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pulse-workbench {
+  border-top: 3px solid var(--accent);
+}
+
+.pulse-search-form {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.pulse-input-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 13px;
+  height: 42px;
+  border-radius: 9px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  transition: border-color 0.15s ease;
+}
+
+.pulse-input-wrap:focus-within {
+  border-color: var(--accent);
+}
+
+.pulse-input-wrap svg {
+  color: var(--dim);
+  flex-shrink: 0;
+}
+
+.pulse-input-wrap input {
+  flex: 1;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.pulse-input-wrap button {
+  color: var(--dim);
+  display: inline-flex;
+  padding: 3px;
+}
+
+.pulse-quick-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 10px;
+}
+
+.pulse-quick-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px dashed var(--line-strong);
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 12px;
+  transition: all 0.14s ease;
+}
+
+.pulse-quick-chip:hover:not(:disabled) {
+  border-style: solid;
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--panel));
+}
+
+.pulse-running-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line-strong));
+  background: color-mix(in srgb, var(--accent) 6%, var(--panel));
+}
+
+.pulse-running-banner svg {
+  color: var(--accent);
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.pulse-running-banner strong {
+  display: block;
+  font-size: 13.5px;
+  margin-bottom: 3px;
+}
+
+.pulse-running-banner small {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.pulse-reports-area {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.pulse-report-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.pulse-report-tab {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel-2);
+  overflow: hidden;
+}
+
+.pulse-report-tab.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, var(--panel));
+}
+
+.pulse-report-tab > button:first-child {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 6px 11px;
+  text-align: left;
+}
+
+.pulse-report-tab strong {
+  font-size: 12.5px;
+  font-weight: 620;
+  color: var(--text);
+}
+
+.pulse-report-tab.active strong {
+  color: var(--accent);
+}
+
+.pulse-report-tab small {
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.pulse-tab-close {
+  padding: 6px 7px;
+  color: var(--dim);
+  border-left: 1px solid var(--line);
+}
+
+.pulse-tab-close:hover {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.pulse-report-card {
+  padding: 20px 22px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+}
+
+.pulse-report-meta {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.pulse-stamp {
+  display: inline-block;
+  padding: 2px 7px;
+  margin-bottom: 6px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.05em;
+}
+
+.pulse-report-meta h3 {
+  font-family: var(--font-serif);
+  font-size: 20px;
+  font-weight: 700;
+  margin: 0 0 4px;
+}
+
+.pulse-report-meta small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pulse-channels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 13px 0;
+}
+
+.pulse-channel-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--dim);
+  font-size: 11.5px;
+}
+
+.pulse-channel-pill.hit {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.pulse-channel-pill em {
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-weight: 650;
+  color: var(--accent);
+}
+
+.pulse-briefing-body {
+  padding: 6px 0 12px;
+}
+
+.pulse-voices {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px dashed var(--line-strong);
+}
+
+.pulse-voices h4,
+.pulse-evidence h4 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 680;
+  margin: 0 0 11px;
+  color: var(--text);
+}
+
+.pulse-voice-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.pulse-voice-item {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  background: var(--panel-2);
+}
+
+.pulse-voice-item p {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--text);
+}
+
+.pulse-voice-item footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.pulse-voice-item footer a {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.pulse-evidence {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.pulse-evidence-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.pulse-evidence-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.pulse-evidence-row:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 5%, var(--panel));
+}
+
+.pulse-ref-num {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.pulse-ev-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.pulse-ev-main strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 580;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pulse-ev-main small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.pulse-ev-score {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.watch-actions .watch-pulse-btn {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+  background: color-mix(in srgb, var(--accent) 7%, var(--panel));
+  font-weight: 600;
+}
+
+.watch-actions .watch-pulse-btn:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fcfbf8;
+}
+
+@media (max-width: 720px) {
+  .pulse-search-form {
+    flex-direction: column;
+  }
+
+  .pulse-report-meta {
+    flex-direction: column;
+  }
+}

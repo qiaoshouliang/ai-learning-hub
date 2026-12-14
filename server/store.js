@@ -37,7 +37,7 @@ export const DEFAULT_WATCHLIST = [
     id: "catapult-sports",
     name: "Catapult (MatchTracker)",
     category: "运动表现与战术",
-    keywords: ["Catapult", "Catapult Sports", "MatchTracker", "SBG Sports", "Focus Video"],
+    keywords: ["Catapult Sports", "MatchTracker", "SBG Sports", "Focus Video", "Catapult Vector", "Catapult Pro Video"],
     accounts: ["CatapultSports"],
     color: "#38bdf8",
     enabled: true,
@@ -196,6 +196,7 @@ function defaultState() {
     skills: {},
     intel: {
       watchlist: cloneWatchlist(),
+      reports: [],
       updatedAt: null,
     },
   };
@@ -251,6 +252,7 @@ function normalize(input) {
   merged.intel = {
     ...base.intel,
     ...(input?.intel || {}),
+    reports: Array.isArray(input?.intel?.reports) ? input.intel.reports.slice(0, 16) : [],
     watchlist:
       !shouldUpgradeWatchlist && Array.isArray(watchlist) && watchlist.length
         ? watchlist

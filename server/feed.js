@@ -5,6 +5,19 @@ import Parser from "rss-parser";
 import { SOURCES_FILE } from "./paths.js";
 import { getState, update } from "./store.js";
 import { localizeFeedItem, translatePendingFeed, translationStatus } from "./translate.js";
+import {
+  computeHeatScore,
+  dedupeAndMergeItems,
+  fetchBingNewsSource,
+  fetchDevToSource,
+  fetchGithubSearchSource,
+  fetchHfDailyPapersSource,
+  fetchHnSource,
+  isMilitaryCatapultNoise,
+  normalizeEngagement,
+  unwrapTrackingUrl,
+  withinTimeWindow,
+} from "./last30days.js";
 
 const parser = new Parser({ timeout: 15000 });
 
@@ -30,6 +43,46 @@ const ARXIV_AI_URL =
   "https://export.arxiv.org/api/query?search_query=cat:cs.AI&sortBy=submittedDate&sortOrder=descending&max_results=20";
 
 export const DEFAULT_SOURCES = [
+  {
+    id: "bing-sports-competitors",
+    name: "必应新闻 · 体育科技竞品近30天",
+    kind: "bing-news",
+    query: '"Hudl" OR "Sportscode" OR "Catapult Sports" OR "Hawk-Eye" OR "SwingVision" OR "Pixellot" OR "Veo Cam" OR "STUPA Analytics"',
+    color: "#c0522a",
+    enabled: true,
+  },
+  {
+    id: "bing-table-tennis-ai",
+    name: "必应新闻 · 乒乓球与球拍 AI 近30天",
+    kind: "bing-news",
+    query: '"table tennis" AI OR "WTT" Hawk-Eye OR "Pongbot" OR "乒乓球" AI OR "智慧乒乓"',
+    color: "#e11d48",
+    enabled: true,
+  },
+  {
+    id: "hf-daily-papers",
+    name: "Hugging Face · 近30天高赞论文",
+    kind: "hf-papers",
+    color: "#ca8a04",
+    enabled: true,
+  },
+  {
+    id: "hn-ai-cv",
+    name: "Hacker News · 近30天社区热议",
+    kind: "hn",
+    query: "LLM agent YOLO vision tracking RAG MCP",
+    minPoints: 20,
+    color: "#ea580c",
+    enabled: true,
+  },
+  {
+    id: "gh-trending-sports-cv",
+    name: "GitHub · 近30天运动视觉活跃仓",
+    kind: "github-search",
+    query: '"sports" "computer vision" OR "ball tracking" OR "table tennis" OR "pose2sim"',
+    color: "#2563eb",
+    enabled: true,
+  },
   {
     id: "sportspro",
     name: "SportsPro · 体育科技",
@@ -202,7 +255,7 @@ export function ensureSources() {
   }
 
   // Merge newly introduced default sources if missing from an older installation
-  if (!byId.has("sportspro")) {
+  if (!byId.has("sportspro") || !byId.has("bing-sports-competitors")) {
     const customRsshub = Boolean(process.env.RSSHUB_BASE && !process.env.RSSHUB_BASE.includes("rsshub.app"));
     if (!customRsshub) {
       for (const id of ["x-openai", "x-anthropic", "x-karpathy"]) {
@@ -262,15 +315,18 @@ export function saveSources(next) {
         .slice(0, 40) || `source-${index + 1}`;
       while (seen.has(id)) id = `${id}-${index + 1}`;
       seen.add(id);
-      const kind = ["rss", "rsshub", "x", "github"].includes(source?.kind) ? source.kind : "rss";
+      const allowedKinds = ["rss", "rsshub", "x", "github", "bing-news", "hn", "hf-papers", "github-search", "devto"];
+      const kind = allowedKinds.includes(source?.kind) ? source.kind : "rss";
       return {
         id,
         name,
         kind,
         url: String(source?.url || "").trim().slice(0, 600),
         route: String(source?.route || "").trim().slice(0, 300),
-        query: String(source?.query || "").trim().slice(0, 300),
+        query: String(source?.query || "").trim().slice(0, 400),
         repo: String(source?.repo || "").trim().slice(0, 120),
+        tag: String(source?.tag || "").trim().slice(0, 40),
+        minPoints: source?.minPoints !== undefined ? Number(source.minPoints) || 0 : undefined,
         color: /^#[0-9a-f]{3,8}$/i.test(source?.color || "") ? source.color : "#38bdf8",
         enabled: source?.enabled !== false,
       };
@@ -312,16 +368,7 @@ export function sourceHealth() {
 }
 
 function normalizeLink(link) {
-  if (!link) return "";
-  try {
-    const url = new URL(link);
-    for (const key of [...url.searchParams.keys()]) {
-      if (/^(utm_|ref$|source$|fbclid$|gclid$)/i.test(key)) url.searchParams.delete(key);
-    }
-    return url.toString();
-  } catch {
-    return String(link).trim();
-  }
+  return unwrapTrackingUrl(link);
 }
 
 function stripHtml(input) {
@@ -348,8 +395,11 @@ function stripHtml(input) {
     .trim();
 }
 
-function classify(title, summary, sourceId = "") {
-  if (sourceId.startsWith("arxiv-")) return "研究论文";
+export function classify(title, summary, sourceId = "") {
+  if (sourceId.startsWith("arxiv-") || sourceId === "hf-daily-papers") return "研究论文";
+  if (sourceId === "bing-sports-competitors" || sourceId === "bing-table-tennis-ai" || sourceId === "gh-trending-sports-cv") {
+    return "体育科技";
+  }
   const text = `${title} ${summary}`.toLowerCase();
   const rules = [
     {
@@ -591,6 +641,16 @@ export async function refreshFeed({ force = false } = {}) {
             items = await fetchGithubReleases(source);
           } else if (source.kind === "x") {
             items = await fetchXSearch(source);
+          } else if (source.kind === "bing-news") {
+            items = await fetchBingNewsSource(source, { days: 30, limit: 18 });
+          } else if (source.kind === "hn") {
+            items = await fetchHnSource(source, { days: 30, limit: 22 });
+          } else if (source.kind === "hf-papers") {
+            items = await fetchHfDailyPapersSource(source, { days: 30, limit: 24 });
+          } else if (source.kind === "github-search") {
+            items = await fetchGithubSearchSource(source, { days: 30, limit: 14 });
+          } else if (source.kind === "devto") {
+            items = await fetchDevToSource(source, { days: 30, limit: 15 });
           }
           collected.push(...items);
           statuses[source.id] = {
@@ -612,21 +672,17 @@ export async function refreshFeed({ force = false } = {}) {
       }),
     );
 
-    const merged = new Map();
-    for (const item of [...(existing.items || []), ...collected]) {
-      if (!item?.id) continue;
-      const normalizedItem = {
+    const nowMs = Date.now();
+    const preparedAll = [...(existing.items || []), ...collected]
+      .filter((item) => item?.title && !isMilitaryCatapultNoise(item.title, item.summary))
+      .map((item) => ({
         ...item,
         category: classify(item.title, item.summary, item.sourceId),
-      };
-      const previous = merged.get(item.id);
-      if (!previous || new Date(item.publishedAt) > new Date(previous.publishedAt)) {
-        merged.set(item.id, normalizedItem);
-      }
-    }
-    const items = [...merged.values()]
+      }));
+
+    const items = dedupeAndMergeItems(preparedAll, nowMs)
       .sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt))
-      .slice(0, 450);
+      .slice(0, 520);
 
     update((state) => {
       state.feed.items = items;
@@ -664,22 +720,61 @@ export async function refreshFeed({ force = false } = {}) {
 
 export const FEED_CATEGORIES = ["体育科技", "模型发布", "研究论文", "产品工具", "教程观点", "行业动态"];
 
-export function getFeed({ category = "", q = "", source = "", savedOnly = false, limit = 120 } = {}) {
+export function getFeed({
+  category = "",
+  q = "",
+  source = "",
+  savedOnly = false,
+  window = "all",
+  sort = "latest",
+  limit = 120,
+} = {}) {
   const state = getState();
+  const nowMs = Date.now();
   const saved = new Set(state.savedIds || []);
   const query = String(q || "").trim().toLowerCase();
-  const items = (state.feed.items || [])
+  const rawItems = (state.feed.items || []).filter((item) => !isMilitaryCatapultNoise(item.title, item.summary));
+
+  const windowCounts = {
+    "24h": rawItems.filter((item) => withinTimeWindow(item.publishedAt, "24h", nowMs)).length,
+    "7d": rawItems.filter((item) => withinTimeWindow(item.publishedAt, "7d", nowMs)).length,
+    "30d": rawItems.filter((item) => withinTimeWindow(item.publishedAt, "30d", nowMs)).length,
+    all: rawItems.length,
+  };
+
+  const filtered = rawItems
+    .filter((item) => withinTimeWindow(item.publishedAt, window, nowMs))
     .filter((item) => (category ? item.category === category : true))
     .filter((item) => (source ? item.sourceId === source : true))
     .filter((item) => (savedOnly ? saved.has(item.id) : true))
-    .map((item) => localizeFeedItem(item, state))
+    .map((item) => {
+      const localized = localizeFeedItem(item, state);
+      const engagement = normalizeEngagement(localized);
+      const heatScore = computeHeatScore({ ...localized, engagement }, nowMs);
+      return {
+        ...localized,
+        engagement,
+        heatScore,
+      };
+    })
     .filter((item) => {
       if (!query) return true;
       return `${item.title} ${item.summary} ${item.originalTitle || ""} ${item.originalSummary || ""} ${item.sourceName}`
         .toLowerCase()
         .includes(query);
-    })
-    .slice(0, Math.min(400, Number(limit) || 120))
+    });
+
+  if (sort === "heat") {
+    filtered.sort((a, b) => {
+      if (b.heatScore !== a.heatScore) return b.heatScore - a.heatScore;
+      return new Date(b.publishedAt || 0) - new Date(a.publishedAt || 0);
+    });
+  } else {
+    filtered.sort((a, b) => new Date(b.publishedAt || 0) - new Date(a.publishedAt || 0));
+  }
+
+  const items = filtered
+    .slice(0, Math.min(450, Number(limit) || 120))
     .map((item) => ({
       ...item,
       saved: saved.has(item.id),
@@ -688,8 +783,10 @@ export function getFeed({ category = "", q = "", source = "", savedOnly = false,
     }));
   return {
     items,
+    filteredTotal: filtered.length,
+    windowCounts,
     lastFetched: state.feed.lastFetched,
-    total: state.feed.items?.length || 0,
+    total: rawItems.length,
     sources: sourceHealth(),
     categories: FEED_CATEGORIES,
     translation: translationStatus(),

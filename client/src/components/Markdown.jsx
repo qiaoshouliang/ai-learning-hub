@@ -13,10 +13,38 @@ function flattenText(node) {
 function normalizeCjkStrong(markdown) {
   if (!markdown) return "";
   return String(markdown)
-    .split(/(```[\s\S]*?```|`[^`\n]+`)/g)
+    .split(/(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`)/g)
     .map((segment, index) => {
       if (index % 2 === 1) return segment;
       return segment
+        .replace(/\$([A-Za-z0-9_+\-*/=^().,\s\\{}<>|]+)\$/g, (_, expr) => {
+          const trimmed = expr.trim();
+          // Skip currency patterns such as "$10 and $20"
+          if (/^\d/.test(trimmed) && !/[\\^_=]/.test(trimmed)) return `$${expr}$`;
+          const pretty = trimmed
+            .replace(/\\times\b/g, "×")
+            .replace(/\\cdot\b/g, "·")
+            .replace(/\\approx\b/g, "≈")
+            .replace(/\\le(?:q)?\b/g, "≤")
+            .replace(/\\ge(?:q)?\b/g, "≥")
+            .replace(/\\neq\b/g, "≠")
+            .replace(/\\in\b/g, "∈")
+            .replace(/\\sum\b/g, "∑")
+            .replace(/\\prod\b/g, "∏")
+            .replace(/\\sqrt\{([^}]+)\}/g, "√($1)")
+            .replace(/\\alpha\b/g, "α")
+            .replace(/\\beta\b/g, "β")
+            .replace(/\\gamma\b/g, "γ")
+            .replace(/\\delta\b/g, "δ")
+            .replace(/\\theta\b/g, "θ")
+            .replace(/\\lambda\b/g, "λ")
+            .replace(/\\tau\b/g, "τ")
+            .replace(/\\sigma\b/g, "σ")
+            .replace(/\\sim\b/g, "~")
+            .replace(/\\to\b/g, "→")
+            .replace(/\\%/g, "%");
+          return `\`${pretty}\``;
+        })
         .replace(/([\u4e00-\u9fff])(\*\*[“‘"'（(【《〈[{])/g, "$1 $2")
         .replace(/([”’"'）)】》〉\]}]\*\*)(?=[\u4e00-\u9fff])/g, "$1 ");
     })

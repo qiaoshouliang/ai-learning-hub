@@ -1,5 +1,10 @@
 import { dateKey } from "./dates.js";
 import { getFeed } from "./feed.js";
+import {
+  isMilitaryCatapultNoise,
+  listLast30DaysReports,
+  withinTimeWindow,
+} from "./last30days.js";
 import { DEFAULT_WATCHLIST, getState, update } from "./store.js";
 
 export const TOPIC_RULES = [
@@ -258,41 +263,78 @@ function localDayKey(value, timeZone) {
   return dateKey(date, timeZone);
 }
 
-export function intelPayload() {
+export function intelPayload({ window = "all", sort = "signal" } = {}) {
   const state = getState();
+  const nowMs = Date.now();
   const tz = state.profile?.timezone || "Asia/Shanghai";
   const watchlist = state.intel?.watchlist || [];
-  const feed = getFeed({ limit: 400 });
+  const feed = getFeed({ limit: 450, window: "all", sort: "latest" });
   const active = watchlist.filter((entry) => entry.enabled !== false);
   const topicCounts = Object.fromEntries(TOPIC_RULES.map((topic) => [topic.id, 0]));
   const competitorStats = Object.fromEntries(watchlist.map((entry) => [entry.id, 0]));
-  const matches = [];
+  const allMatches = [];
+
+  const sportsSources = new Set([
+    "bing-sports-competitors",
+    "bing-table-tennis-ai",
+    "gh-trending-sports-cv",
+    "sportspro",
+    "frontofficesports",
+    "arxiv-sports-cv",
+    "arxiv-racket-tactical",
+    "x-sports-tech",
+  ]);
 
   for (const item of feed.items) {
+    if (isMilitaryCatapultNoise(item.title, item.summary)) continue;
     const text = textOf(item);
     const hitCompetitors = active.filter((entry) => matchesWatch(entry, text)).map((entry) => entry.id);
     const topics = topicHits(text);
-    for (const topic of topics) topicCounts[topic] += 1;
     if (!hitCompetitors.length && !topics.length) continue;
-    for (const id of hitCompetitors) competitorStats[id] += 1;
-    const isSportsSource = ["sportspro", "frontofficesports", "arxiv-sports-cv", "arxiv-racket-tactical", "x-sports-tech"].includes(
-      item.sourceId,
+
+    const inWindow = withinTimeWindow(item.publishedAt, window, nowMs);
+    if (inWindow) {
+      for (const topic of topics) topicCounts[topic] += 1;
+      for (const id of hitCompetitors) competitorStats[id] += 1;
+    }
+
+    const isSportsSource = sportsSources.has(item.sourceId);
+    const heat = Number(item.heatScore || 0);
+    const score = Math.min(
+      100,
+      Math.round(hitCompetitors.length * 24 + topics.length * 8 + heat * 0.55 + (isSportsSource ? 8 : 0)),
     );
-    matches.push({
+    allMatches.push({
       ...item,
       competitors: hitCompetitors,
       topics,
-      score: hitCompetitors.length * 5 + topics.length * 2 + (isSportsSource ? 2 : 0),
+      score,
     });
   }
 
+  const windowCounts = {
+    "24h": allMatches.filter((m) => withinTimeWindow(m.publishedAt, "24h", nowMs)).length,
+    "7d": allMatches.filter((m) => withinTimeWindow(m.publishedAt, "7d", nowMs)).length,
+    "30d": allMatches.filter((m) => withinTimeWindow(m.publishedAt, "30d", nowMs)).length,
+    all: allMatches.length,
+  };
+
+  const matches = allMatches.filter((item) => withinTimeWindow(item.publishedAt, window, nowMs));
+
   matches.sort((a, b) => {
+    if (sort === "latest") {
+      return new Date(b.publishedAt || 0) - new Date(a.publishedAt || 0);
+    }
+    if (sort === "heat") {
+      if ((b.heatScore || 0) !== (a.heatScore || 0)) return (b.heatScore || 0) - (a.heatScore || 0);
+      return new Date(b.publishedAt || 0) - new Date(a.publishedAt || 0);
+    }
     if (b.score !== a.score) return b.score - a.score;
     return new Date(b.publishedAt || 0) - new Date(a.publishedAt || 0);
   });
 
   const today = dateKey(new Date(), tz);
-  const todayMatches = matches.filter((item) => localDayKey(item.publishedAt, tz) === today).length;
+  const todayMatches = allMatches.filter((item) => localDayKey(item.publishedAt, tz) === today).length;
   const competitorHitTotal = matches.filter((item) => item.competitors.length > 0).length;
   const topics = TOPIC_RULES.map((topic) => ({
     id: topic.id,
@@ -311,18 +353,22 @@ export function intelPayload() {
       description,
       count: items.length,
     })),
-    matches: matches.slice(0, 100),
+    matches: matches.slice(0, 120),
     topics,
+    reports: listLast30DaysReports(),
+    windowCounts,
     stats: {
       tracked: active.length,
       totalTracked: watchlist.length,
       matches: matches.length,
+      totalMatchesAll: allMatches.length,
+      last30dMatches: windowCounts["30d"],
       competitorMatches: competitorHitTotal,
       todayMatches,
       lastFetched: feed.lastFetched,
     },
     note:
-      "已内置体育科技（Hudl Sportscode / Catapult / Dartfish / 鹰眼）与乒乓球/球拍运动 AI 监控矩阵；信号聚合自 SportsPro、Front Office Sports、arXiv 运动视觉/球拍论文、GitHub 视觉库及 X 动态。",
+      "已融合 last30days 多源脉冲情报法：综合必应新闻近30天竞品追踪、Hacker News 社区热议、Hugging Face 高赞论文、GitHub 近30天活跃开源仓、arXiv 与专业体育媒体，按「相关性 + 社区真实互动 + 30天时效衰减」动态评分。",
   };
 }
 

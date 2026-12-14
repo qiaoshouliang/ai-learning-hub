@@ -6,8 +6,10 @@ import {
   ChevronDown,
   CircleAlert,
   Clock3,
+  Flame,
   Languages,
   Loader2,
+  MessageSquare,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -29,7 +31,26 @@ const CATEGORY_TONE = {
   行业动态: "pink",
 };
 
-const EMPTY_SOURCE = { name: "", kind: "rss", url: "", repo: "" };
+const EMPTY_SOURCE = { name: "", kind: "rss", url: "", repo: "", query: "" };
+
+const TIME_WINDOW_OPTIONS = [
+  { id: "30d", label: "近 30 天" },
+  { id: "7d", label: "近 7 天" },
+  { id: "24h", label: "24 小时" },
+  { id: "all", label: "全部时间" },
+];
+
+const SOURCE_KIND_LABELS = {
+  rss: "RSS",
+  rsshub: "RSSHub",
+  github: "GitHub Releases",
+  "github-search": "GitHub 活跃仓",
+  "bing-news": "必应新闻近30天",
+  hn: "Hacker News",
+  "hf-papers": "HF 高赞论文",
+  devto: "Dev.to",
+  x: "X API",
+};
 
 export default function FeedPage() {
   const { data, refresh, notify } = useApp();
@@ -39,6 +60,9 @@ export default function FeedPage() {
   const [category, setCategory] = useState("");
   const [source, setSource] = useState("");
   const [savedOnly, setSavedOnly] = useState(false);
+  const [timeWindow, setTimeWindow] = useState("30d");
+  const [sortBy, setSortBy] = useState("heat");
+  const [windowCounts, setWindowCounts] = useState(null);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [limit, setLimit] = useState(60);
@@ -69,16 +93,33 @@ export default function FeedPage() {
       if (!silent) setLoading(true);
       setError("");
       try {
-        const params = new URLSearchParams({ limit: String(limit) });
+        const params = new URLSearchParams({
+          limit: String(limit),
+          window: timeWindow,
+          sort: sortBy,
+        });
         if (category) params.set("category", category);
         if (source) params.set("source", source);
         if (savedOnly) params.set("saved", "1");
         if (debouncedSearch) params.set("q", debouncedSearch);
         const result = await api(`/api/feed?${params}`);
+        // Auto-fallback to "all" only if 30d has 0 items while older items exist and user hasn't filtered
+        if (
+          timeWindow === "30d" &&
+          result.windowCounts?.["30d"] === 0 &&
+          (result.total || 0) > 0 &&
+          !category &&
+          !source &&
+          !debouncedSearch
+        ) {
+          setTimeWindow("all");
+          return;
+        }
         setItems(result.items);
         setSources(result.sources);
         setCategories(result.categories);
         setTotal(result.total);
+        if (result.windowCounts) setWindowCounts(result.windowCounts);
         setLastFetched(result.lastFetched);
         if (result.translation) setTranslation(result.translation);
       } catch (requestError) {
@@ -87,7 +128,7 @@ export default function FeedPage() {
         if (!silent) setLoading(false);
       }
     },
-    [category, source, savedOnly, debouncedSearch, limit],
+    [category, source, savedOnly, debouncedSearch, limit, timeWindow, sortBy],
   );
 
   useEffect(() => {
@@ -172,6 +213,10 @@ export default function FeedPage() {
       notify("GitHub 仓库格式应为 owner/repo", "error");
       return;
     }
+    if (["bing-news", "hn", "github-search"].includes(sourceForm.kind) && !sourceForm.query.trim()) {
+      notify("请填写搜索关键词", "error");
+      return;
+    }
     setSavingSources(true);
     try {
       const next = [
@@ -181,7 +226,8 @@ export default function FeedPage() {
           kind: sourceForm.kind,
           url: sourceForm.url.trim(),
           repo: sourceForm.repo.trim(),
-          color: "#38bdf8",
+          query: sourceForm.query.trim(),
+          color: "#c0522a",
           enabled: true,
         },
       ];
@@ -244,14 +290,14 @@ export default function FeedPage() {
     (entry) => entry.enabled && !entry.ok && !entry.skipped && entry.lastRun,
   );
   const activeSources = sources.filter((entry) => entry.enabled);
-  const hasFilters = Boolean(category || source || savedOnly || search);
+  const hasFilters = Boolean(category || source || savedOnly || search || timeWindow !== "30d");
 
   return (
     <>
       <PageHeader
-        eyebrow="行业与论文动态"
+        eyebrow="近 30 天跨平台脉冲"
         title="知识流"
-        subtitle="聚合前沿大模型、计算机视觉、体育科技与乒乓球技战术论文，英文内容自动翻译为简体中文。"
+        subtitle="融合 last30days 社区信号机制：并行聚合 Hacker News 开发者热议、Hugging Face 高赞论文、GitHub 活跃开源仓、必应近30天行业报道与 arXiv，外文自动汉化并按真实互动热度去重。"
         actions={
           <>
             {translation?.enabled && translation?.pending > 0 ? (
@@ -358,6 +404,40 @@ export default function FeedPage() {
       ) : null}
 
       <section className="feed-filter card">
+        <div className="feed-window-bar">
+          <div className="window-pills" role="tablist" aria-label="时间范围">
+            {TIME_WINDOW_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={`window-pill ${timeWindow === opt.id ? "active" : ""}`}
+                onClick={() => setTimeWindow(opt.id)}
+              >
+                {opt.label}
+                {windowCounts && typeof windowCounts[opt.id] === "number" ? (
+                  <em>{windowCounts[opt.id]}</em>
+                ) : null}
+              </button>
+            ))}
+          </div>
+          <div className="sort-pills" role="group" aria-label="排序方式">
+            <button
+              type="button"
+              className={`sort-pill ${sortBy === "heat" ? "active" : ""}`}
+              onClick={() => setSortBy("heat")}
+              title="按社区点赞/评论/Star 互动量 + 30天时效衰减 + 多平台共现排序"
+            >
+              <Flame size={13} /> 综合热度
+            </button>
+            <button
+              type="button"
+              className={`sort-pill ${sortBy === "latest" ? "active" : ""}`}
+              onClick={() => setSortBy("latest")}
+            >
+              <Clock3 size={13} /> 最新发布
+            </button>
+          </div>
+        </div>
         <div className="category-tabs">
           <button
             type="button"
@@ -418,6 +498,7 @@ export default function FeedPage() {
                 setSource("");
                 setSavedOnly(false);
                 setSearch("");
+                setTimeWindow("30d");
               }}
             >
               清除筛选
@@ -489,9 +570,26 @@ export default function FeedPage() {
                   <span className="soft-meta">
                     <Clock3 size={12} /> {relativeTime(item.publishedAt)}
                   </span>
-                  {item.metrics ? (
+                  {item.engagement?.badge ? (
+                    <span className="pulse-metric-pill" title="真实社区互动指标（点赞 / 评论 / Star）">
+                      {item.engagement.badge}
+                    </span>
+                  ) : item.metrics ? (
                     <span className="soft-meta">
                       ♥ {item.metrics.like_count || 0} · ↻ {item.metrics.retweet_count || 0}
+                    </span>
+                  ) : null}
+                  {item.corroborations?.length > 1 ? (
+                    <span
+                      className="pulse-corr-pill"
+                      title={`多平台共现：${item.corroborations.map((c) => c.sourceName).join(" + ")}`}
+                    >
+                      多源 ×{item.corroborations.length}
+                    </span>
+                  ) : null}
+                  {item.heatScore >= 40 ? (
+                    <span className="pulse-heat-pill" title="last30days 综合热度分（社区互动 + 时效 + 共现）">
+                      热度 {item.heatScore}
                     </span>
                   ) : null}
                 </div>
@@ -541,6 +639,17 @@ export default function FeedPage() {
                     {item.saved ? <BookmarkCheck size={15} /> : <Bookmark size={15} />}
                     {item.saved ? "已收藏" : "收藏"}
                   </button>
+                  {item.engagement?.discussionUrl && item.engagement.discussionUrl !== item.link ? (
+                    <a
+                      href={item.engagement.discussionUrl}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="ghost-action"
+                      title="查看社区原帖评论区"
+                    >
+                      <MessageSquare size={14} /> 社区讨论
+                    </a>
+                  ) : null}
                   <a
                     href={item.link}
                     target="_blank"
@@ -604,6 +713,9 @@ export default function FeedPage() {
                   onChange={(event) => setSourceForm({ ...sourceForm, kind: event.target.value })}
                 >
                   <option value="rss">RSS / Atom 订阅链接</option>
+                  <option value="bing-news">必应新闻 · 近 30 天关键词追踪</option>
+                  <option value="hn">Hacker News · 近 30 天社区讨论</option>
+                  <option value="github-search">GitHub · 近 30 天活跃仓库搜索</option>
                   <option value="github">GitHub Releases (owner/repo)</option>
                 </select>
                 {sourceForm.kind === "rss" ? (
@@ -613,12 +725,25 @@ export default function FeedPage() {
                     onChange={(event) => setSourceForm({ ...sourceForm, url: event.target.value })}
                     placeholder="https://example.com/feed.xml"
                   />
-                ) : (
+                ) : sourceForm.kind === "github" ? (
                   <input
                     className="text-input"
                     value={sourceForm.repo}
                     onChange={(event) => setSourceForm({ ...sourceForm, repo: event.target.value })}
                     placeholder="open-mmlab/mmpose"
+                  />
+                ) : (
+                  <input
+                    className="text-input"
+                    value={sourceForm.query}
+                    onChange={(event) => setSourceForm({ ...sourceForm, query: event.target.value })}
+                    placeholder={
+                      sourceForm.kind === "bing-news"
+                        ? '"Sportscode" OR "table tennis" AI'
+                        : sourceForm.kind === "hn"
+                          ? "SAM 2 YOLO video tracking"
+                          : "table tennis tracking OR sports pose"
+                    }
                   />
                 )}
                 <div className="source-add-actions">
@@ -658,13 +783,7 @@ export default function FeedPage() {
                     <span className="source-name">
                       <strong>{entry.name}</strong>
                       <small>
-                        {entry.kind === "x"
-                          ? "X API"
-                          : entry.kind === "rsshub"
-                            ? "RSSHub"
-                            : entry.kind === "github"
-                              ? "GitHub"
-                              : "RSS"}
+                        {SOURCE_KIND_LABELS[entry.kind] || "RSS"}
                         {entry.ok ? ` · ${entry.count} 条` : entry.hint ? ` · ${entry.hint}` : ""}
                       </small>
                     </span>

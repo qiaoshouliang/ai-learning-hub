@@ -1,27 +1,46 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
   Check,
+  Clock3,
   Crosshair,
   Eye,
   EyeOff,
+  FileText,
   Filter,
+  Flame,
   Languages,
   Layers,
   Loader2,
+  MessageSquare,
   Pencil,
   Plus,
   Radar,
   RefreshCw,
-  FileText,
+  Search,
   Trash2,
   X,
 } from "lucide-react";
 import { api, relativeTime } from "../api.js";
 import { useApp } from "../store.jsx";
 import PageHeader from "../components/PageHeader.jsx";
+import Markdown from "../components/Markdown.jsx";
 
 const EMPTY_FORM = { name: "", category: "技战术视频分析", keywords: "", accounts: "" };
+
+const QUICK_PULSE_TOPICS = [
+  "Hudl Sportscode 技战术视频分析",
+  "乒乓球 AI 落点与旋转追踪",
+  "SAM 2 体育视频分割与多目标追踪",
+  "SwingVision 球拍运动端侧 AI",
+];
+
+const INTEL_WINDOWS = [
+  { id: "30d", label: "近 30 天" },
+  { id: "7d", label: "近 7 天" },
+  { id: "24h", label: "24 小时" },
+  { id: "all", label: "全部" },
+];
 
 function splitList(value) {
   return String(value || "")
@@ -38,27 +57,102 @@ export default function IntelPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState(null);
+  const [timeWindow, setTimeWindow] = useState("30d");
+  const [sortBy, setSortBy] = useState("signal");
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [summaries, setSummaries] = useState({});
   const [showOriginal, setShowOriginal] = useState({});
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      setData(await api("/api/intel"));
-    } catch (requestError) {
-      setError(requestError.message);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  // last30days Pulse Research state
+  const [pulseTopic, setPulseTopic] = useState("");
+  const [pulseRunning, setPulseRunning] = useState(false);
+  const [pulseTargetLabel, setPulseTargetLabel] = useState("");
+  const [activeReportId, setActiveReportId] = useState(null);
+  const pulseRef = useRef(null);
+
+  const load = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!silent) setLoading(true);
+      setError("");
+      try {
+        const params = new URLSearchParams({ window: timeWindow, sort: sortBy });
+        const result = await api(`/api/intel?${params}`);
+        if (
+          timeWindow === "30d" &&
+          result.windowCounts?.["30d"] === 0 &&
+          (result.windowCounts?.all || 0) > 0
+        ) {
+          setTimeWindow("all");
+          return;
+        }
+        setData(result);
+        if (result.reports?.length > 0) {
+          setActiveReportId((prev) =>
+            prev && result.reports.some((r) => r.id === prev) ? prev : result.reports[0].id,
+          );
+        }
+      } catch (requestError) {
+        if (!silent) setError(requestError.message);
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [timeWindow, sortBy],
+  );
 
   useEffect(() => {
     load();
   }, [load]);
+
+  async function runPulse({ topic = "", competitor = null } = {}) {
+    const cleanTopic = competitor ? competitor.name : String(topic || pulseTopic).trim();
+    if (!cleanTopic) {
+      notify("请输入要深挖的技术/竞品主题，或直接点竞品卡片上的「近30天深挖」", "error");
+      return;
+    }
+    setPulseRunning(true);
+    setPulseTargetLabel(cleanTopic);
+    pulseRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    try {
+      const result = await api("/api/intel/pulse", {
+        method: "POST",
+        body: {
+          topic: cleanTopic,
+          competitorId: competitor?.id || "",
+          days: 30,
+          window: timeWindow,
+          sort: sortBy,
+        },
+      });
+      if (result.intel) setData(result.intel);
+      if (result.report) {
+        setActiveReportId(result.report.id);
+        if (!competitor) setPulseTopic("");
+        notify(`已完成「${result.report.topic}」近 30 天跨平台深挖（聚合 ${result.report.items?.length || 0} 条核心证据）`);
+      }
+      refresh({ silent: true });
+    } catch (requestError) {
+      notify(requestError.message, "error");
+    } finally {
+      setPulseRunning(false);
+      setPulseTargetLabel("");
+    }
+  }
+
+  async function removeReport(reportId) {
+    try {
+      const result = await api(`/api/intel/reports/${reportId}`, { method: "DELETE" });
+      setData((current) => (current ? { ...current, reports: result.reports || [] } : current));
+      if (activeReportId === reportId) {
+        setActiveReportId(result.reports?.[0]?.id || null);
+      }
+      notify("已删除该份脉冲研报");
+    } catch (requestError) {
+      notify(requestError.message, "error");
+    }
+  }
 
   async function persist(nextWatchlist, message = "监控名单已保存") {
     setSaving(true);
@@ -106,7 +200,10 @@ export default function IntelPage() {
   async function refreshIntel() {
     setRefreshing(true);
     try {
-      const result = await api("/api/intel/refresh", { method: "POST", body: {} });
+      const result = await api("/api/intel/refresh", {
+        method: "POST",
+        body: { window: timeWindow, sort: sortBy },
+      });
       setData(result.intel);
       notify(
         result.skipped
@@ -201,7 +298,7 @@ export default function IntelPage() {
   if (loading && !data) {
     return (
       <div className="lesson-loading">
-        <Loader2 className="spin" size={24} /> 正在汇总体育科技与竞品信号…
+        <Loader2 className="spin" size={24} /> 正在汇总体育科技与近 30 天竞品信号…
       </div>
     );
   }
@@ -212,14 +309,15 @@ export default function IntelPage() {
         <X size={28} />
         <h2>竞品情报加载失败</h2>
         <p>{error}</p>
-        <button type="button" className="btn btn-secondary" onClick={load}>
+        <button type="button" className="btn btn-secondary" onClick={() => load()}>
           重试
         </button>
       </div>
     );
   }
 
-  const { stats, watchlist, presets = [], matches, topics, note } = data;
+  const { stats, watchlist, presets = [], matches, topics, reports = [], windowCounts = {}, note } = data;
+  const activeReport = reports.find((r) => r.id === activeReportId) || reports[0] || null;
   const visibleMatches = matches.filter((item) => {
     if (!filter) return true;
     if (filter.type === "competitor") return item.competitors.includes(filter.value);
@@ -234,9 +332,9 @@ export default function IntelPage() {
   return (
     <>
       <PageHeader
-        eyebrow="行业追踪矩阵"
+        eyebrow="近 30 天实证情报系统"
         title="体育科技与竞品情报"
-        subtitle="追踪技战术视频分析（Hudl Sportscode / Catapult / Dartfish）、乒乓球与球拍运动 AI、鹰眼多视角追踪以及运动视觉最新论文与开源进展。"
+        subtitle="参考 last30days 多源脉冲情报法：一键跨必应新闻、Hacker News 社区评论、GitHub 活跃仓、Hugging Face 高赞论文与 arXiv 深挖任意竞品或技术近 30 天真实动态。"
         actions={
           <>
             <button type="button" className="btn btn-secondary" onClick={startAdd}>
@@ -269,8 +367,8 @@ export default function IntelPage() {
           <span className="intel-stat-icon mint">
             <Radar size={18} />
           </span>
-          <strong>{stats.matches}</strong>
-          <small>条体育与视觉信号</small>
+          <strong>{stats.last30dMatches ?? stats.matches}</strong>
+          <small>条近 30 天有效信号</small>
         </div>
         <div className="intel-stat card">
           <span className="intel-stat-icon violet">
@@ -279,6 +377,196 @@ export default function IntelPage() {
           <strong>{stats.lastFetched ? relativeTime(stats.lastFetched) : "未同步"}</strong>
           <small>今日新增 {stats.todayMatches} 条</small>
         </div>
+      </section>
+
+      {/* last30days Interactive Deep Research Workbench */}
+      <section className="card intel-panel pulse-workbench" ref={pulseRef}>
+        <div className="intel-panel-head">
+          <div>
+            <p className="eyebrow">LAST 30 DAYS PULSE</p>
+            <h2>近 30 天全网脉冲深挖</h2>
+          </div>
+          <span className="soft-meta">并行扫描新闻 · HN 评论原声 · GitHub · HF 论文 · arXiv</span>
+        </div>
+
+        <form
+          className="pulse-search-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            runPulse({ topic: pulseTopic });
+          }}
+        >
+          <label className="pulse-input-wrap">
+            <Search size={16} />
+            <input
+              value={pulseTopic}
+              onChange={(event) => setPulseTopic(event.target.value)}
+              placeholder="输入任意竞品或技术方向（如：Hudl Sportscode、乒乓球落点追踪、ByteTrack、MCP）…"
+              disabled={pulseRunning}
+            />
+            {pulseTopic ? (
+              <button type="button" onClick={() => setPulseTopic("")} aria-label="清空">
+                <X size={14} />
+              </button>
+            ) : null}
+          </label>
+          <button type="submit" className="btn btn-primary" disabled={pulseRunning}>
+            {pulseRunning ? <Loader2 size={16} className="spin" /> : <Radar size={16} />}
+            {pulseRunning ? `深挖「${pulseTargetLabel}」中…` : "近 30 天深挖"}
+          </button>
+        </form>
+
+        <div className="pulse-quick-row">
+          <span className="soft-meta">一键试跑：</span>
+          {QUICK_PULSE_TOPICS.map((item) => (
+            <button
+              key={item}
+              type="button"
+              className="pulse-quick-chip"
+              disabled={pulseRunning}
+              onClick={() => {
+                setPulseTopic(item);
+                runPulse({ topic: item });
+              }}
+            >
+              {item}
+            </button>
+          ))}
+        </div>
+
+        {pulseRunning ? (
+          <div className="pulse-running-banner">
+            <Loader2 size={18} className="spin" />
+            <div>
+              <strong>正在并行检索「{pulseTargetLabel}」近 30 天跨平台信号与开发者原声…</strong>
+              <small>正在汇总必应新闻、Hacker News 讨论与评论、GitHub 活跃仓库、Hugging Face 高赞论文与 arXiv，并合成带引用编号的中文研报。</small>
+            </div>
+          </div>
+        ) : null}
+
+        {reports.length > 0 ? (
+          <div className="pulse-reports-area">
+            <div className="pulse-report-tabs">
+              {reports.map((rep) => (
+                <div
+                  key={rep.id}
+                  className={`pulse-report-tab ${activeReport?.id === rep.id ? "active" : ""}`}
+                >
+                  <button type="button" onClick={() => setActiveReportId(rep.id)}>
+                    <strong>{rep.topic}</strong>
+                    <small>{relativeTime(rep.createdAt)}</small>
+                  </button>
+                  <button
+                    type="button"
+                    className="pulse-tab-close"
+                    title="删除该研报"
+                    onClick={() => removeReport(rep.id)}
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            {activeReport ? (
+              <div className="pulse-report-card">
+                <div className="pulse-report-meta">
+                  <div>
+                    <span className="pulse-stamp">近 30 天脉冲研报</span>
+                    <h3>{activeReport.topic}</h3>
+                    <small>
+                      生成于 {relativeTime(activeReport.createdAt)} · 检索词：
+                      {(activeReport.queries || []).slice(0, 6).join(" / ")}
+                    </small>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={pulseRunning}
+                    onClick={() =>
+                      runPulse({
+                        topic: activeReport.topic,
+                        competitor: activeReport.competitorId ? activeNames[activeReport.competitorId] : null,
+                      })
+                    }
+                  >
+                    <RefreshCw size={13} /> 重新深挖
+                  </button>
+                </div>
+
+                {activeReport.channelStats?.length ? (
+                  <div className="pulse-channels">
+                    {activeReport.channelStats.map((ch) => (
+                      <span
+                        key={ch.id}
+                        className={`pulse-channel-pill ${ch.count > 0 ? "hit" : ""}`}
+                        title={ch.error || `${ch.name}: ${ch.count} 条`}
+                      >
+                        {ch.name} <em>{ch.count}</em>
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+
+                <div className="pulse-briefing-body">
+                  <Markdown className="tutor-md">{activeReport.markdown}</Markdown>
+                </div>
+
+                {activeReport.communityVoices?.length > 0 ? (
+                  <div className="pulse-voices">
+                    <h4>
+                      <MessageSquare size={15} /> 开发者社区真实原声（近 30 天）
+                    </h4>
+                    <div className="pulse-voice-grid">
+                      {activeReport.communityVoices.map((voice) => (
+                        <blockquote key={voice.id} className="pulse-voice-item">
+                          <p>“{voice.excerpt}”</p>
+                          <footer>
+                            <span>
+                              <strong>{voice.author}</strong> · {voice.storyTitle}
+                            </span>
+                            <a href={voice.link} target="_blank" rel="noreferrer noopener">
+                              原帖 <ArrowUpRight size={12} />
+                            </a>
+                          </footer>
+                        </blockquote>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+
+                {activeReport.items?.length > 0 ? (
+                  <div className="pulse-evidence">
+                    <h4>跨平台原始证据链（按真实互动热度与相关性排序）</h4>
+                    <div className="pulse-evidence-list">
+                      {activeReport.items.map((ev) => (
+                        <a
+                          key={`${ev.ref}-${ev.id}`}
+                          href={ev.link}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                          className="pulse-evidence-row"
+                        >
+                          <span className="pulse-ref-num">[{ev.ref}]</span>
+                          <div className="pulse-ev-main">
+                            <strong>{ev.title}</strong>
+                            <small>
+                              {ev.sourceName} · {relativeTime(ev.publishedAt)}
+                              {ev.engagement?.badge ? ` · ${ev.engagement.badge}` : ""}
+                              {ev.corroborations?.length > 1 ? ` · 多源 ×${ev.corroborations.length}` : ""}
+                            </small>
+                          </div>
+                          <span className="pulse-ev-score">热度 {ev.heatScore || 0}</span>
+                          <ArrowUpRight size={14} />
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </section>
 
       <section className="card intel-panel">
@@ -410,6 +698,15 @@ export default function IntelPage() {
                 </div>
                 <p>{(entry.keywords || []).join(" · ") || "未设置关键词"}</p>
                 <div className="watch-actions">
+                  <button
+                    type="button"
+                    className="watch-pulse-btn"
+                    disabled={pulseRunning}
+                    onClick={() => runPulse({ competitor: entry })}
+                    title="跨新闻、Hacker News、GitHub、论文库深挖该竞品近 30 天动态"
+                  >
+                    <Radar size={13} /> 近30天深挖
+                  </button>
                   <button type="button" onClick={() => toggleEntry(entry)} disabled={saving}>
                     {entry.enabled === false ? <EyeOff size={13} /> : <Eye size={13} />}
                     {entry.enabled === false ? "已暂停" : "监控中"}
@@ -479,11 +776,49 @@ export default function IntelPage() {
             <p className="eyebrow">命中记录</p>
             <h2>最新情报信号</h2>
           </div>
-          {filter ? (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFilter(null)}>
-              <X size={13} /> 清除筛选
-            </button>
-          ) : null}
+          <div className="intel-stream-controls">
+            <div className="window-pills compact">
+              {INTEL_WINDOWS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`window-pill ${timeWindow === opt.id ? "active" : ""}`}
+                  onClick={() => setTimeWindow(opt.id)}
+                >
+                  {opt.label}
+                  {typeof windowCounts[opt.id] === "number" ? <em>{windowCounts[opt.id]}</em> : null}
+                </button>
+              ))}
+            </div>
+            <div className="sort-pills compact">
+              <button
+                type="button"
+                className={`sort-pill ${sortBy === "signal" ? "active" : ""}`}
+                onClick={() => setSortBy("signal")}
+              >
+                信号强度
+              </button>
+              <button
+                type="button"
+                className={`sort-pill ${sortBy === "heat" ? "active" : ""}`}
+                onClick={() => setSortBy("heat")}
+              >
+                <Flame size={12} /> 社区热度
+              </button>
+              <button
+                type="button"
+                className={`sort-pill ${sortBy === "latest" ? "active" : ""}`}
+                onClick={() => setSortBy("latest")}
+              >
+                <Clock3 size={12} /> 最新
+              </button>
+            </div>
+            {filter ? (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFilter(null)}>
+                <X size={13} /> 清除筛选
+              </button>
+            ) : null}
+          </div>
         </div>
         {filter ? (
           <div className="intel-filter-note">
@@ -509,9 +844,23 @@ export default function IntelPage() {
             return (
               <article key={item.id} className="intel-item">
                 <div className="intel-item-top">
-                  <span className="intel-source" style={{ "--source-color": item.sourceColor || "#38bdf8" }}>
-                    {item.sourceName}
-                  </span>
+                  <div className="intel-item-badges">
+                    <span className="intel-source" style={{ "--source-color": item.sourceColor || "#38bdf8" }}>
+                      {item.sourceName}
+                    </span>
+                    {item.engagement?.badge ? (
+                      <span className="pulse-metric-pill">{item.engagement.badge}</span>
+                    ) : null}
+                    {item.corroborations?.length > 1 ? (
+                      <span
+                        className="pulse-corr-pill"
+                        title={`多源验证：${item.corroborations.map((c) => c.sourceName).join(" + ")}`}
+                      >
+                        多源 ×{item.corroborations.length}
+                      </span>
+                    ) : null}
+                    <span className="pulse-heat-pill">信号 {item.score}</span>
+                  </div>
                   <span className="soft-meta">{relativeTime(item.publishedAt)}</span>
                 </div>
                 <h3>{displayTitle}</h3>
@@ -559,6 +908,11 @@ export default function IntelPage() {
                         {rawMode ? "看中文" : "看原文"}
                       </button>
                     ) : null}
+                    {item.engagement?.discussionUrl && item.engagement.discussionUrl !== item.link ? (
+                      <a href={item.engagement.discussionUrl} target="_blank" rel="noreferrer noopener">
+                        社区讨论 <MessageSquare size={12} />
+                      </a>
+                    ) : null}
                     <button
                       type="button"
                       className="ghost-action"
@@ -581,7 +935,7 @@ export default function IntelPage() {
           {!visibleMatches.length ? (
             <div className="watch-empty">
               <Radar size={22} />
-              <p>暂时没有命中信号。点击右上角「同步最新动态」拉取最新体育科技与运动视觉动态。</p>
+              <p>当前筛选下暂无命中信号。可点上方「近 30 天全网脉冲深挖」或右上角「同步最新动态」。</p>
             </div>
           ) : null}
         </div>

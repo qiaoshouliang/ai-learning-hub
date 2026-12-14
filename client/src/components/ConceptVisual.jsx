@@ -25,10 +25,24 @@ const VISUALS = {
   },
   "s1-l4": {
     type: "prompt",
-    eyebrow: "PROMPT STRUCTURE",
-    title: "把需求变成可执行指令",
-    caption: "角色、任务、上下文、约束和输出格式越清晰，模型越容易稳定地给出可用结果。",
-    steps: ["说明目标与受众", "给出必要背景和示例", "约定格式、边界与验收标准"],
+    eyebrow: "PROMPT CONTRACT",
+    title: "把需求变成可执行任务契约",
+    caption: "角色、任务、上下文分隔符、边界示例和验收标准越清晰，模型输出的条件概率分布就越收敛。",
+    steps: ["隔离指令与原始数据", "提供含边界反例的 Few-shot", "约定输出格式与自检标准"],
+  },
+  "s1-l5": {
+    type: "tokenizer",
+    eyebrow: "TOKENIZATION & BPE",
+    title: "文本如何被切成字节与子词 Token",
+    caption: "大模型看不见单个字母，只能看见词表编号。UTF-8 字节流经 BPE 高频合并，决定了多语言压缩率与字符推理边界。",
+    steps: ["文本编码为 UTF-8 字节序列", "BPE 迭代合并高频相邻对", "映射为整数 Token ID 送入模型"],
+  },
+  "s1-l6": {
+    type: "vectors",
+    eyebrow: "MATH INTUITION",
+    title: "向量投影、交叉熵与梯度场",
+    caption: "线性代数决定空间几何表示，信息论交叉熵衡量预测分布差距，微积分梯度指引参数沿最陡方向下降。",
+    steps: ["点积衡量高维特征方向一致性", "交叉熵重罚自信的错误预测", "沿负梯度方向迭代逼近低谷"],
   },
   "s2-l1": {
     type: "code",
@@ -55,8 +69,15 @@ const VISUALS = {
     type: "pipeline",
     eyebrow: "DATA PIPELINE",
     title: "真实数据永远是脏的",
-    caption: "缺失值、重复、异常、类型错误和泄漏。数据清洗不是准备工作，而是模型质量的一部分。",
-    steps: ["先做数据画像", "处理缺失与异常", "切分训练/验证/测试"],
+    caption: "缺失值、重复、异常、类型错误和统计泄漏。先切分数据集再拟合统计量，是可靠建模的第一铁律。",
+    steps: ["先做五步数据体检画像", "先切分训练/验证/测试集", "仅用训练集统计量变换全链路"],
+  },
+  "s2-l5": {
+    type: "deploy",
+    eyebrow: "ASYNC & STREAMING API",
+    title: "异步并发限流与 SSE 流式解码",
+    caption: "生产代码通过信号量控制并发吞吐，用 SSE 流式块压缩首字等待，并用指数退避抵御限流抖动。",
+    steps: ["环境变量隔离密钥与端点", "SSE 流式增量渲染降低 TTFT", "Semaphore 并发限流 + 退避重试"],
   },
   "s3-l1": {
     type: "pipeline",
@@ -90,8 +111,15 @@ const VISUALS = {
     type: "metrics",
     eyebrow: "CONFUSION MATRIX",
     title: "准确率 99% 也可能是坏模型",
-    caption: "类别不平衡时，准确率会骗人。精确率、召回率、F1 和混淆矩阵才能说明错误发生在哪里。",
-    steps: ["先看混淆矩阵", "按业务选主指标", "检查数据泄漏与分布漂移"],
+    caption: "类别不平衡时，准确率与 ROC-AUC 都会掩盖误报。精确率、召回率、PR-AUC 与严格防泄漏才是试金石。",
+    steps: ["极度不平衡优先看 PR-AUC", "按业务损益设定决策阈值", "排查时间穿越与同源实体泄漏"],
+  },
+  "s3-l6": {
+    type: "classification",
+    eyebrow: "GBDT & UNSUPERVISED",
+    title: "梯度提升树与高维流形聚类",
+    caption: "GBDT 在函数空间沿负梯度逐棵拟合残差，统治结构化表格；聚类与 UMAP/PCA 则揭示无标签数据的内在几何结构。",
+    steps: ["决策树递归切分特征空间", "Boosting 逐轮修正前序残差", "SHAP 归因解释 + PCA/聚类探索"],
   },
   "s4-l1": {
     type: "neural",
@@ -125,8 +153,22 @@ const VISUALS = {
     type: "alignment",
     eyebrow: "ALIGNMENT",
     title: "预训练之后，还要教它怎么回答",
-    caption: "SFT 学会跟随指令，RLHF 用人类偏好调整，DPO 则直接用偏好对优化策略。",
-    steps: ["预训练获得世界知识", "SFT 学会指令格式", "偏好优化让回答更符合人类期待"],
+    caption: "SFT 学会跟随指令格式，RLHF 与 DPO 对齐人类偏好，LoRA/QLoRA 则以低秩增量实现低显存领域适配。",
+    steps: ["预训练海量语料压缩世界知识", "SFT 掩码训练遵循指令格式", "DPO/RLHF 对齐偏好与安全边界"],
+  },
+  "s4-l6": {
+    type: "moe",
+    eyebrow: "MODERN LLM ARCHITECTURE",
+    title: "RoPE、GQA/KV Cache、FlashAttention 与 MoE",
+    caption: "分组查询注意力压缩 KV 显存，FlashAttention 消除显存读写墙，稀疏 MoE 让总参数扩大而单次激活成本恒定。",
+    steps: ["RoPE 旋转编码注入相对位置", "GQA/MLA 大幅压缩 KV Cache", "MoE 门控路由稀疏激活专家子网"],
+  },
+  "s4-l7": {
+    type: "alignment",
+    eyebrow: "REASONING & RLVR",
+    title: "测试时计算扩展与 GRPO 强化推理",
+    caption: "通过代码单测与数学真值提供零歧义可验证奖励（RLVR），GRPO 组内相对优势驱动模型自发涌现反思与回溯。",
+    steps: ["同一问题采样一组推理轨迹", "用确定性验证器客观打分", "GRPO 组内归一化优势更新策略"],
   },
   "s5-l1": {
     type: "prompt",
@@ -167,8 +209,64 @@ const VISUALS = {
     type: "deploy",
     eyebrow: "COST & LATENCY",
     title: "在效果、成本与延迟之间取舍",
-    caption: "更大的模型不一定更合适。缓存、批处理、蒸馏、量化和小模型路由，都是产品化的一部分。",
-    steps: ["先测量真实调用成本", "按场景选择模型规格", "用缓存与降级控制峰值"],
+    caption: "静态指令置顶命中 Prefix Cache、大小模型级联路由与 INT4/FP8 量化，把昂贵原型变成可持续产品。",
+    steps: ["固定系统前缀复用 KV Cache", "简单请求路由至轻量快模型", "量化压测并核算自托管盈亏点"],
+  },
+  "s5-l7": {
+    type: "rag",
+    eyebrow: "CONTEXT ENGINEERING",
+    title: "稀缺注意力预算与分层记忆架构",
+    caption: "上下文不是无限垃圾桶。即时按需检索、工具输出裁剪、结构化摘要压缩与长期三元记忆共同对抗上下文腐烂。",
+    steps: ["轻量索引指引按需读取资料", "长链路定期裁剪工具冗余输出", "情景/语义/程序记忆分层持久化"],
+  },
+  "s5-l8": {
+    type: "agent",
+    eyebrow: "MCP & MULTI-AGENT",
+    title: "MCP 开放连接协议与多智能体编排",
+    caption: "MCP 统一 Host-Client-Server 工具与资源接口，Skills 按需渐进加载，多智能体以隔离上下文并行协作。",
+    steps: ["MCP 标准化接入外部工具与资源", "Skills 元数据按需唤醒专业 SOP", "主从派单与独立验证抑制级联误差"],
+  },
+  "s7-l1": {
+    type: "cnn",
+    eyebrow: "VISION BACKBONES",
+    title: "从相机高速成像到 ViT / DINOv2 特征",
+    caption: "短快门高帧率锁住高速运动细节，卷积局部归纳偏置与 ViT 全局 Patch 注意力共同构建通用视觉表征。",
+    steps: ["畸变校正与高帧率运动防糊", "CNN 局部金字塔或 ViT 切块编码", "几何增强同步变换框与关键点"],
+  },
+  "s7-l2": {
+    type: "image",
+    eyebrow: "DETECTION & SAM 2",
+    title: "实时目标检测与流式视频记忆分割",
+    caption: "YOLO 与 RT-DETR 高速定位球与球员，SAHI 切片攻克远景微小目标，SAM 2 记忆银行跨帧维持精确掩码。",
+    steps: ["多尺度特征图回归框与类别", "CIoU 损失与匈牙利匹配/NMS", "SAM 2 时空记忆银行跨帧分割"],
+  },
+  "s7-l3": {
+    type: "neural",
+    eyebrow: "POSE & BIOMECHANICS",
+    title: "人体骨骼关键点与挥拍生物力学",
+    caption: "热图与 SimCC 子像素定位人体关节，一欧元自适应滤波平滑高速动作抖动，实时解算关节角度与重心转移。",
+    steps: ["检测人体框并定位骨骼关键点", "One-Euro 滤波兼顾防抖与低延迟", "向量几何解算关节角速度与发力"],
+  },
+  "s7-l4": {
+    type: "tracking",
+    eyebrow: "MOT & BALL TRACKING",
+    title: "卡尔曼预测、ByteTrack 与高速球路重建",
+    caption: "卡尔曼滤波预测下一帧位置，ByteTrack 二次关联低分遮挡框锁住球员 ID，TrackNet 多帧热图捕捉微小球路。",
+    steps: ["卡尔曼滤波外推运动状态先验", "高低分框两阶段匈牙利指派防丢 ID", "多帧时空热图 + 物理弧线拟合球路"],
+  },
+  "s7-l5": {
+    type: "homography",
+    eyebrow: "SPORTS TACTICAL ANALYTICS",
+    title: "单应性球场俯视投影与自动回合切分",
+    caption: "3×3 单应性矩阵把倾斜镜头坐标映射到标准球台/球场俯视图，融合球路、姿态与音频实现 Sportscode 式自动打标。",
+    steps: ["球台/球场四角标定求解单应矩阵 H", "透视变换投影落点与站位热力图", "多模态状态机自动切分有效回合"],
+  },
+  "s7-l6": {
+    type: "deploy",
+    eyebrow: "EDGE TENSORRT PIPELINE",
+    title: "硬件视频解码与端侧零阻塞实时推理",
+    caption: "NVDEC 硬件解码配合 TensorRT/CoreML 算子融合与 FP16/INT8 量化，双缓冲流水线跑满 60–120fps 现场实时分析。",
+    steps: ["PyTorch 导出 ONNX 并融合算子", "FP16/INT8 校准编译边缘推理引擎", "解码-推理-渲染异步双缓冲流水线"],
   },
   "s6-l1": {
     type: "deploy",
@@ -186,10 +284,17 @@ const VISUALS = {
   },
   "s6-l3": {
     type: "image",
-    eyebrow: "MULTIMODAL",
-    title: "图像识别管线：从像素到语义",
-    caption: "预处理 → 特征提取 → 检测/分割 → 后处理。图像、文本和语音最终都会进入统一的表示空间。",
-    steps: ["图像缩放与归一化", "骨干网络提取特征", "检测头输出框、类别与置信度"],
+    eyebrow: "NATIVE MULTIMODAL & DIT",
+    title: "跨模态对齐、动态高清切片与流匹配生成",
+    caption: "AnyRes 动态分块让 VLM 看清高分辨图表，端到端音频 Token 实现低延迟语音，Rectified Flow + DiT 驱动视觉生成。",
+    steps: ["动态高分辨图像切片投影入 LLM", "端到端语音流式编解码交互", "流匹配直线路径 + DiT 去噪生成"],
+  },
+  "s6-l6": {
+    type: "agent",
+    eyebrow: "EMBODIED AI & WORLD MODELS",
+    title: "从比特走向原子：VLA 动作策略与世界模型",
+    caption: "仿真环境域随机化训练物理直觉，视觉-语言-动作模型直接输出连续控制轨迹，世界模型推演行动物理后果。",
+    steps: ["多模态传感器感知三维物理状态", "世界模型预测动作序列未来演化", "VLA 扩散策略输出高频关节控制"],
   },
   "s6-l4": {
     type: "radar",
@@ -1215,6 +1320,164 @@ function Radar() {
   );
 }
 
+function TokenizerVisual() {
+  return (
+    <>
+      <Label x={320} y={24} size={10.5} fill={C.dim}>
+        UTF-8 BYTES → BPE MERGES → TOKEN IDS
+      </Label>
+      <Box x={44} y={62} w={132} h={52} label='"strawberry"' sub="原始字符串 (10 字符)" color={C.blue} />
+      <FlowLine d="M 176 88 L 236 88" color={C.cyan} />
+      <Box x={236} y={54} w={172} h={68} label="[str] [aw] [berry]" sub="BPE 高频子词合并 (3 Tokens)" color={C.amber} />
+      <FlowLine d="M 408 88 L 466 88" color={C.violet} />
+      <Box x={466} y={62} w={130} h={52} label="[496, 675, 15717]" sub="词表整数 ID 序列" color={C.violet} />
+      {[
+        { x: 130, text: "英文 ~4 字符/Token", color: C.green },
+        { x: 320, text: "中文 ~0.6-1.2 字/Token", color: C.cyan },
+        { x: 510, text: "模型只见 ID 不见字母", color: C.rose },
+      ].map((pill) => (
+        <g key={pill.text}>
+          <rect x={pill.x - 76} y={162} width={152} height={34} rx={17} fill="rgba(15,23,42,.82)" stroke={pill.color} />
+          <Label x={pill.x} y={183} size={10} fill={pill.color}>
+            {pill.text}
+          </Label>
+        </g>
+      ))}
+      <Label x={320} y={236} size={9.5} fill={C.dim}>
+        分词粒度直接决定算术表现、多语言成本与上下文有效容量
+      </Label>
+    </>
+  );
+}
+
+function MoeVisual() {
+  const experts = [
+    { y: 48, name: "Expert 1 (代码)", active: true },
+    { y: 96, name: "Expert 2 (闲聊)", active: false },
+    { y: 144, name: "Expert 3 (数学)", active: true },
+    { y: 192, name: "Expert 4 (多语)", active: false },
+  ];
+  return (
+    <>
+      <Box x={42} y={102} w={118} h={54} label="Token 隐状态" sub="GQA 压缩 KV Cache" color={C.cyan} />
+      <FlowLine d="M 160 129 L 214 129" color={C.cyan} />
+      <Box x={214} y={98} w={108} h={62} label="Router 门控" sub="Top-2 稀疏激活" color={C.amber} />
+      {experts.map((ex, i) => (
+        <g key={ex.name}>
+          <path
+            d={`M 322 129 C 356 129, 356 ${ex.y + 18}, 386 ${ex.y + 18}`}
+            fill="none"
+            stroke={ex.active ? C.green : C.line}
+            strokeWidth={ex.active ? 2 : 1}
+            strokeDasharray={ex.active ? "none" : "4 4"}
+          />
+          <Box
+            x={386}
+            y={ex.y}
+            w={124}
+            h={36}
+            label={ex.name}
+            color={ex.active ? C.green : C.line}
+          />
+          {ex.active ? (
+            <FlowLine
+              d={`M 510 ${ex.y + 18} C 538 ${ex.y + 18}, 538 129, 556 129`}
+              color={C.green}
+              delay={i * 0.25}
+            />
+          ) : null}
+        </g>
+      ))}
+      <Box x={556} y={104} w={54} h={50} label="加权和" color={C.violet} />
+    </>
+  );
+}
+
+function TrackingVisual() {
+  const pts = [
+    [92, 178],
+    [158, 134],
+    [228, 102],
+    [300, 92],
+    [372, 106],
+    [442, 144],
+    [496, 186],
+  ];
+  return (
+    <>
+      <Label x={320} y={24} size={10.5} fill={C.dim}>
+        KALMAN PREDICTION + BYTETRACK + BALL TRAJECTORY
+      </Label>
+      <rect x={54} y={44} width={532} height={164} rx={12} fill="rgba(15,23,42,.6)" stroke={C.line} />
+      <line x1={84} y1={188} x2={556} y2={188} stroke={C.blue} strokeWidth={2} />
+      <line x1={320} y1={164} x2={320} y2={188} stroke={C.cyan} strokeWidth={2.5} />
+      <path
+        d="M 92 178 Q 296 12, 496 186"
+        fill="none"
+        stroke={C.amber}
+        strokeWidth={2.2}
+        strokeDasharray="6 4"
+      />
+      {pts.map(([x, y], idx) => (
+        <circle
+          key={`${x}-${y}`}
+          cx={x}
+          cy={y}
+          r={idx === pts.length - 1 ? 7 : 4.5}
+          fill={idx === 3 ? "none" : C.amber}
+          stroke={C.rose}
+          strokeWidth={1.6}
+        />
+      ))}
+      <rect x={96} y={108} width={48} height={76} rx={6} fill="none" stroke={C.green} strokeWidth={1.6} />
+      <Label x={120} y={101} size={9.5} fill={C.green}>
+        ID #1 (0.94)
+      </Label>
+      <rect x={476} y={104} width={50} height={80} rx={6} fill="none" stroke={C.violet} strokeWidth={1.6} />
+      <Label x={501} y={97} size={9.5} fill={C.violet}>
+        ID #2 (遮挡重联)
+      </Label>
+      <Label x={320} y={236} size={9.5} fill={C.dim}>
+        卡尔曼状态外推补全高速漏检帧，高低置信度二次匹配锁定运动员身份
+      </Label>
+    </>
+  );
+}
+
+function HomographyVisual() {
+  return (
+    <>
+      <Label x={160} y={32} size={10.5} fill={C.cyan}>
+        广播斜拍视角 (像素坐标 u, v)
+      </Label>
+      <polygon
+        points="92,76 228,76 268,188 52,188"
+        fill="rgba(34,211,238,.09)"
+        stroke={C.cyan}
+        strokeWidth={1.8}
+      />
+      <line x1={72} y1={132} x2={248} y2={132} stroke={C.line} strokeWidth={1.4} />
+      <circle cx={196} cy={156} r={6} fill={C.amber} />
+      <circle cx={124} cy={98} r={5} fill={C.rose} />
+
+      <FlowLine d="M 278 132 L 366 132" color={C.amber} width={2} />
+      <Box x={286} y={82} w={72} h={34} label="H (3×3)" color={C.amber} />
+
+      <Label x={482} y={32} size={10.5} fill={C.green}>
+        2D 战术俯视图 (真实球台坐标 X, Y)
+      </Label>
+      <rect x={392} y={56} width={180} height={144} rx={6} fill="rgba(52,211,153,.09)" stroke={C.green} strokeWidth={1.8} />
+      <line x1={392} y1={128} x2={572} y2={128} stroke={C.green} strokeDasharray="4 3" />
+      <line x1={482} y1={56} x2={482} y2={200} stroke={C.line} />
+      <circle cx={518} cy={162} r={6.5} fill={C.amber} />
+      <circle cx={444} cy={88} r={5.5} fill={C.rose} />
+      <Label x={320} y={236} size={9.5} fill={C.dim}>
+        单应性矩阵消除透视畸变，精确产出落点九宫格热力图与回合路线
+      </Label>
+    </>
+  );
+}
+
 function DefaultVisual() {
   return (
     <>
@@ -1286,6 +1549,14 @@ function renderVisual(type) {
       return <Deploy />;
     case "radar":
       return <Radar />;
+    case "tokenizer":
+      return <TokenizerVisual />;
+    case "moe":
+      return <MoeVisual />;
+    case "tracking":
+      return <TrackingVisual />;
+    case "homography":
+      return <HomographyVisual />;
     default:
       return <DefaultVisual />;
   }

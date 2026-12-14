@@ -7,6 +7,7 @@ import { authGate, authRequired, isAuthenticated, login, logout } from "./auth.j
 import { aiStatus, dailyDigest, summarizeItem } from "./ai.js";
 import { DIST_DIR } from "./paths.js";
 import {
+  classify,
   ensureSources,
   feedOverview,
   getFeed,
@@ -36,6 +37,11 @@ import {
 import { lessonById, lessonOrder, lessons, stageSummary, stages } from "./content/index.js";
 import { skillById, skillTreePayload } from "./content/skills.js";
 import { intelPayload, saveWatchlist, applyWatchlistPreset } from "./intel.js";
+import {
+  deleteLast30DaysReport,
+  listLast30DaysReports,
+  runLast30DaysResearch,
+} from "./last30days.js";
 import { translatePendingFeed, translationStatus } from "./translate.js";
 import {
   askLessonTutor,
@@ -175,7 +181,12 @@ app.post("/api/skills/:id", (req, res) => {
 });
 
 app.get("/api/intel", (req, res) => {
-  res.json(intelPayload());
+  res.json(
+    intelPayload({
+      window: req.query.window || "all",
+      sort: req.query.sort || "signal",
+    }),
+  );
 });
 
 app.put("/api/intel/watchlist", (req, res) => {
@@ -189,7 +200,38 @@ app.post("/api/intel/preset", (req, res) => {
 
 app.post("/api/intel/refresh", async (req, res) => {
   const result = await refreshFeed({ force: true });
-  res.json({ ...result, intel: intelPayload() });
+  res.json({
+    ...result,
+    intel: intelPayload({
+      window: req.body?.window || "all",
+      sort: req.body?.sort || "signal",
+    }),
+  });
+});
+
+app.get("/api/intel/reports", (req, res) => {
+  res.json({ reports: listLast30DaysReports() });
+});
+
+app.post("/api/intel/pulse", async (req, res) => {
+  const report = await runLast30DaysResearch({
+    topic: req.body?.topic || "",
+    competitorId: req.body?.competitorId || "",
+    days: Math.min(60, Math.max(7, Number(req.body?.days) || 30)),
+    classifyFn: classify,
+  });
+  res.json({
+    ok: true,
+    report,
+    intel: intelPayload({
+      window: req.body?.window || "30d",
+      sort: req.body?.sort || "signal",
+    }),
+  });
+});
+
+app.delete("/api/intel/reports/:id", (req, res) => {
+  res.json(deleteLast30DaysReport(req.params.id));
 });
 
 app.get("/api/sources", (req, res) => {
@@ -311,6 +353,8 @@ app.get("/api/feed", (req, res) => {
       q: req.query.q,
       source: req.query.source,
       savedOnly: req.query.saved === "1",
+      window: req.query.window || "all",
+      sort: req.query.sort || "latest",
       limit: req.query.limit,
     }),
   );
