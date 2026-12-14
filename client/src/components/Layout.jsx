@@ -36,7 +36,7 @@ function initialTheme() {
 }
 
 export default function Layout() {
-  const { data } = useApp();
+  const { data, auth } = useApp();
   const location = useLocation();
   const [theme, setTheme] = useState(initialTheme);
 
@@ -134,7 +134,11 @@ export default function Layout() {
           <span className="avatar">{(data?.profile?.name || "学").slice(0, 1)}</span>
           <span>
             <strong>{data?.profile?.name || "学习者"}</strong>
-            <small>{data?.stats?.level?.title || "AI 好奇者"}</small>
+            <small>
+              {auth?.user?.authType === "password" && auth?.user?.username
+                ? `@${auth.user.username} · ${data?.stats?.level?.title || "AI 好奇者"}`
+                : data?.stats?.level?.title || "AI 好奇者"}
+            </small>
           </span>
         </NavLink>
       </aside>

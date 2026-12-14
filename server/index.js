@@ -3,7 +3,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import express from "express";
-import { authGate, authRequired, isAuthenticated, login, logout } from "./auth.js";
+import {
+  authGate,
+  authRequired,
+  authStatusPayload,
+  changePassword,
+  login,
+  logout,
+  register,
+} from "./auth.js";
 import { aiStatus, dailyDigest, summarizeItem } from "./ai.js";
 import { DIST_DIR } from "./paths.js";
 import {
@@ -55,6 +63,7 @@ import { localVersion, versionPayload } from "./version.js";
 import { publicKey, sendTest, subscribe, unsubscribe, maybeSendReminder } from "./push.js";
 import { runPythonCode, runnerStatus } from "./runner.js";
 import {
+  exportUserState,
   getState,
   replaceState,
   resetProgress,
@@ -87,10 +96,12 @@ app.get("/api/version", async (req, res) => {
 app.use("/api", authGate);
 
 app.get("/api/auth/status", (req, res) => {
-  res.json({ required: authRequired(), authenticated: isAuthenticated(req) });
+  res.json(authStatusPayload(req));
 });
+app.post("/api/auth/register", register);
 app.post("/api/auth/login", login);
 app.post("/api/auth/logout", logout);
+app.post("/api/auth/password", changePassword);
 
 function clientState() {
   const state = getState();
@@ -134,7 +145,7 @@ app.get("/api/state", (req, res) => {
   const due = dueReviewCards(state);
   res.json({
     ...clientState(),
-    auth: { required: authRequired(), authenticated: true },
+    auth: { required: authRequired(), authenticated: true, user: req.user || null },
     due: { count: due.length, cards: due.slice(0, 40) },
   });
 });
@@ -443,7 +454,7 @@ app.post("/api/push/test", async (req, res) => {
 });
 
 app.get("/api/export", (req, res) => {
-  const state = getState();
+  const state = exportUserState();
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader(
     "Content-Disposition",
@@ -484,7 +495,7 @@ app.get("/api/system", (req, res) => {
     xConfigured: Boolean(process.env.X_BEARER_TOKEN),
     rsshubBase: process.env.RSSHUB_BASE || "https://rsshub.app",
     sources: listSources(),
-    dataFile: "data/state.json",
+    dataFile: "data/users/",
     reminder: {
       enabled: state.settings.reminderEnabled,
       time: state.profile.reminderTime,

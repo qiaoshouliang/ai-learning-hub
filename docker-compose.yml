@@ -9,7 +9,11 @@ services:
       PORT: 3000
       DATA_DIR: /data
       TZ: Asia/Shanghai
+      DOWNLOADS_DIR: /downloads
       ACCESS_CODE: ${ACCESS_CODE:-}
+      AUTH_DISABLED: ${AUTH_DISABLED:-}
+      ALLOW_REGISTER: ${ALLOW_REGISTER:-}
+      REGISTER_INVITE_CODE: ${REGISTER_INVITE_CODE:-}
       AI_API_KEY: ${AI_API_KEY:-}
       AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com/v1}
       AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
@@ -18,6 +22,7 @@ services:
       FEED_REFRESH_MINUTES: ${FEED_REFRESH_MINUTES:-30}
     volumes:
       - ai-learning-data:/data
+      - ./downloads:/downloads:ro
 
 volumes:
   ai-learning-data:

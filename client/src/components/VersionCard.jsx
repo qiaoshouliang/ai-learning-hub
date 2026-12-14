@@ -29,11 +29,26 @@ export default function VersionCard({ appVersion }) {
     sessionStorage.setItem("ai-client", "desktop");
     sessionStorage.setItem("ai-shell-version", params.get("shellVersion") || "");
   }
+  if (params.get("platform")) {
+    sessionStorage.setItem("ai-platform", params.get("platform"));
+  }
+
   const isDesktop =
     params.get("client") === "desktop" || sessionStorage.getItem("ai-client") === "desktop";
   const shellVersion =
     params.get("shellVersion") || sessionStorage.getItem("ai-shell-version");
+  const shellPlatform =
+    params.get("platform") || sessionStorage.getItem("ai-platform") || "";
+  const isWindowsClient =
+    shellPlatform === "win32" ||
+    (!shellPlatform && typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent));
+
   const current = isDesktop ? shellVersion || appVersion : info?.app || appVersion;
+  const runtimeLabel = isDesktop
+    ? isWindowsClient
+      ? "Windows 桌面端"
+      : "macOS 桌面端"
+    : "网页 / PWA";
 
   const load = useCallback(async (refresh = false) => {
     setLoading(true);
@@ -54,6 +69,9 @@ export default function VersionCard({ appVersion }) {
   const latest = info?.latest;
   const updateAvailable = latest && current && compareVersions(latest.version, current) > 0;
   const installedLabel = loading ? "检查中…" : current || "未知";
+  const winAsset = latest?.assets?.x64?.exe;
+  const macArmAsset = latest?.assets?.arm64?.dmg;
+  const macX64Asset = latest?.assets?.x64?.dmg;
 
   return (
     <section className="card version-card">
@@ -73,7 +91,7 @@ export default function VersionCard({ appVersion }) {
         </div>
         <div className="version-row">
           <span>运行方式</span>
-          <strong>{isDesktop ? "macOS 桌面端" : "网页 / PWA"}</strong>
+          <strong>{runtimeLabel}</strong>
         </div>
         <div className="version-row">
           <span>最新桌面版</span>
@@ -89,14 +107,14 @@ export default function VersionCard({ appVersion }) {
           <CheckCircle2 size={17} />
           <div>
             <strong>发现新版本 {latest.version}</strong>
-            <small>下载安装包覆盖旧版本即可，服务器上的学习数据会保留。</small>
+            <small>下载安装包覆盖安装即可，服务器上的账号与学习数据会保留。</small>
           </div>
         </div>
       ) : (
         <p className="version-note">
           {isDesktop
             ? "桌面端每 24 小时自动检查一次，也可从菜单「帮助 → 检查更新」手动触发。"
-            : "网页版会随服务器部署自动更新；如果刚发布新功能，刷新页面即可。"}
+            : "网页版会随服务器部署自动更新；下方可直接下载 Windows 或 macOS 桌面端安装包。"}
         </p>
       )}
       {error ? <p className="inline-note">{error}</p> : null}
@@ -105,14 +123,29 @@ export default function VersionCard({ appVersion }) {
           {loading ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
           检查更新
         </button>
-        {latest?.assets?.arm64?.dmg ? (
-          <a className="btn btn-primary btn-sm" href={latest.assets.arm64.dmg.url} target="_blank" rel="noreferrer noopener">
+        {winAsset ? (
+          <a
+            className={`btn btn-sm ${isWindowsClient ? "btn-primary" : "btn-secondary"}`}
+            href={winAsset.url}
+            target="_blank"
+            rel="noreferrer noopener"
+          >
+            <Download size={14} /> Windows (x64)
+          </a>
+        ) : null}
+        {macArmAsset ? (
+          <a
+            className={`btn btn-sm ${!isWindowsClient ? "btn-primary" : "btn-ghost"}`}
+            href={macArmAsset.url}
+            target="_blank"
+            rel="noreferrer noopener"
+          >
             <Download size={14} /> Apple Silicon
           </a>
         ) : null}
-        {latest?.assets?.x64?.dmg ? (
-          <a className="btn btn-ghost btn-sm" href={latest.assets.x64.dmg.url} target="_blank" rel="noreferrer noopener">
-            <Download size={14} /> Intel
+        {macX64Asset ? (
+          <a className="btn btn-ghost btn-sm" href={macX64Asset.url} target="_blank" rel="noreferrer noopener">
+            <Download size={14} /> Intel Mac
           </a>
         ) : null}
         {latest?.releaseUrl ? (

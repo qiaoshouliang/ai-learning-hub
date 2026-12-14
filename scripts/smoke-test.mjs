@@ -39,6 +39,7 @@ if (authStatus.required) {
 }
 
 const health = await request("/api/health");
+const versionInfo = await request("/api/version");
 const state = await request("/api/state");
 const curriculum = await request("/api/curriculum");
 const skills = await request("/api/skills");
@@ -73,6 +74,8 @@ const checks = [
   [Array.isArray(intel.presets) && intel.presets.length >= 4, "体育科技行业预设模板已就绪"],
   [singleItemOk, "单条资讯详情接口 (/api/feed/:id)"],
   [Boolean(state.profile.reminderTime), "提醒时间已设置"],
+  [authStatus.allowRegister === true, "已开放用户自主注册登录"],
+  [Boolean(versionInfo.latest?.assets?.x64?.exe?.url), "版本接口含 Windows 安装包"],
   [codeStatus.available === true, `在线 Python 沙盒已就绪 (${codeStatus.version || "python3"})`],
   [codeRun.ok === true && codeRun.stdout?.trim() === "4", "Python 代码运行接口 (/api/code/run)"],
 ];

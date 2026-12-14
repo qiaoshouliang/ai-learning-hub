@@ -75,12 +75,22 @@ async function openDownloadResponse(candidates) {
   throw new Error(`无法连接下载地址：${lastError?.message || "未知网络错误"}`);
 }
 
-async function downloadAndOpen(asset, version, arch) {
-  const filename = `AI-Learning-${version}-${arch}.dmg`;
+function resolveAssetUrl(rawUrl) {
+  if (!rawUrl) return "";
+  if (/^https?:\/\//i.test(rawUrl)) return rawUrl;
+  try {
+    return new URL(rawUrl, resolveAppUrl()).toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
+async function downloadAndOpen(asset, version, arch, ext) {
+  const filename = `AI-Learning-${version}-${arch}.${ext}`;
   const target = path.join(app.getPath("downloads"), filename);
   const candidates = [
     `${MIRROR_ORIGIN}/downloads/${filename}`,
-    asset.url,
+    resolveAssetUrl(asset.url),
   ].filter(Boolean);
 
   const response = await openDownloadResponse([...new Set(candidates)]);
@@ -113,7 +123,10 @@ async function downloadAndOpen(asset, version, arch) {
     type: "info",
     title: "安装包已打开",
     message: `AI 学习 ${version} 已下载`,
-    detail: "把「AI 学习」拖到 Applications 文件夹，选择覆盖旧版本，然后重新打开应用。学习数据保存在服务端，不会丢失。",
+    detail:
+      process.platform === "win32"
+        ? "安装向导已打开，请按提示完成覆盖安装。账号、学习进度与笔记保存在服务端，不会丢失。"
+        : "把「AI 学习」拖到 Applications 文件夹，选择覆盖旧版本，然后重新打开应用。学习数据保存在服务端，不会丢失。",
     buttons: ["知道了"],
   });
 }
@@ -164,19 +177,23 @@ async function checkForUpdates({ silent = false } = {}) {
     });
     if (result.response !== 0) return;
 
-    const arch = process.arch === "arm64" ? "arm64" : "x64";
-    const asset = latest.assets?.[arch]?.dmg || latest.assets?.x64?.dmg;
+    const isWin = process.platform === "win32";
+    const arch = isWin ? "x64" : process.arch === "arm64" ? "arm64" : "x64";
+    const ext = isWin ? "exe" : "dmg";
+    const asset = isWin
+      ? latest.assets?.x64?.exe
+      : latest.assets?.[arch]?.dmg || latest.assets?.x64?.dmg;
     if (!asset) {
       await dialog.showMessageBox(mainWindow, {
         type: "warning",
         title: "没有可用安装包",
-        message: "这个版本暂时没有匹配当前设备的 DMG",
+        message: `这个版本暂时没有匹配当前设备的 ${ext.toUpperCase()} 安装包`,
         detail: latest.releaseUrl || "",
         buttons: ["知道了"],
       });
       return;
     }
-    await downloadAndOpen(asset, latest.version, arch);
+    await downloadAndOpen(asset, latest.version, arch, ext);
   } catch (error) {
     if (!silent) {
       dialog.showErrorBox("检查更新失败", error.message || String(error));

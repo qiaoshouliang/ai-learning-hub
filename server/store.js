@@ -1,6 +1,7 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs";
 import path from "node:path";
-import { DATA_DIR, STATE_FILE } from "./paths.js";
+import { DATA_DIR, SHARED_FILE, STATE_FILE, USERS_DIR } from "./paths.js";
 import { dateKey, dayOffsetKey } from "./dates.js";
 
 const DEFAULT_SETTINGS = {
@@ -134,6 +135,19 @@ export const DEFAULT_WATCHLIST = [
   },
 ];
 
+const SHARED_KEYS = new Set(["feed", "translations", "summaries", "digest"]);
+
+const userContext = new AsyncLocalStorage();
+let bootstrapped = false;
+let sharedState = null;
+let sharedDirty = false;
+let sharedWriteTimer = null;
+
+const userStates = new Map();
+const dirtyUsers = new Set();
+const userWriteTimers = new Map();
+let activeUpdateTrack = null;
+
 function cloneWatchlist(list = DEFAULT_WATCHLIST) {
   return list.map((entry) => ({
     ...entry,
@@ -149,7 +163,21 @@ function isUntouchedLegacyWatchlist(intel) {
   return list.every((entry) => LEGACY_SAMPLE_IDS.has(entry?.id));
 }
 
-function defaultState() {
+function defaultSharedState() {
+  return {
+    version: 1,
+    feed: {
+      items: [],
+      sourceStatus: {},
+      lastFetched: null,
+    },
+    translations: {},
+    summaries: {},
+    digest: null,
+  };
+}
+
+function defaultUserState() {
   return {
     version: 2,
     createdAt: new Date().toISOString(),
@@ -177,15 +205,7 @@ function defaultState() {
       history: [],
     },
     dailyLog: {},
-    feed: {
-      items: [],
-      sourceStatus: {},
-      lastFetched: null,
-    },
     savedIds: [],
-    summaries: {},
-    translations: {},
-    digest: null,
     push: {
       subscription: null,
       lastReminderDate: null,
@@ -202,51 +222,73 @@ function defaultState() {
   };
 }
 
-let state = null;
-let writeTimer = null;
-
-function ensureDir() {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
+function normalizeShared(input) {
+  const base = defaultSharedState();
+  return {
+    version: 1,
+    feed: {
+      ...base.feed,
+      ...(input?.feed && typeof input.feed === "object" ? input.feed : {}),
+    },
+    translations:
+      input?.translations && typeof input.translations === "object" && !Array.isArray(input.translations)
+        ? input.translations
+        : {},
+    summaries:
+      input?.summaries && typeof input.summaries === "object" && !Array.isArray(input.summaries)
+        ? input.summaries
+        : {},
+    digest: input?.digest || null,
+  };
 }
 
-function normalize(input) {
-  const base = defaultState();
+function normalizeUser(input) {
+  const base = defaultUserState();
   const merged = {
-    ...base,
-    ...input,
+    version: 2,
+    createdAt: input?.createdAt || base.createdAt,
     profile: { ...base.profile, ...(input?.profile || {}) },
+    xp: Number.isFinite(Number(input?.xp)) ? Number(input.xp) : 0,
+    progress:
+      input?.progress && typeof input.progress === "object" && !Array.isArray(input.progress)
+        ? input.progress
+        : {},
+    notes:
+      input?.notes && typeof input.notes === "object" && !Array.isArray(input.notes)
+        ? input.notes
+        : {},
+    tutorChats:
+      input?.tutorChats && typeof input.tutorChats === "object" && !Array.isArray(input.tutorChats)
+        ? input.tutorChats
+        : {},
+    supplements:
+      input?.supplements && typeof input.supplements === "object" && !Array.isArray(input.supplements)
+        ? input.supplements
+        : {},
+    reviews:
+      input?.reviews && typeof input.reviews === "object" && !Array.isArray(input.reviews)
+        ? input.reviews
+        : {},
     streak: { ...base.streak, ...(input?.streak || {}) },
-    feed: { ...base.feed, ...(input?.feed || {}) },
+    dailyLog:
+      input?.dailyLog && typeof input.dailyLog === "object" && !Array.isArray(input.dailyLog)
+        ? input.dailyLog
+        : {},
+    savedIds: Array.isArray(input?.savedIds) ? input.savedIds : [],
     push: { ...base.push, ...(input?.push || {}) },
     settings: { ...base.settings, ...(input?.settings || {}) },
+    completions: Array.isArray(input?.completions) ? input.completions : [],
+    skills:
+      input?.skills && typeof input.skills === "object" && !Array.isArray(input.skills)
+        ? input.skills
+        : {},
+    intel: base.intel,
   };
+
   merged.streak.history = Array.isArray(merged.streak.history)
     ? merged.streak.history.slice(-400)
     : [];
-  merged.savedIds = Array.isArray(merged.savedIds) ? merged.savedIds : [];
-  merged.completions = Array.isArray(merged.completions) ? merged.completions : [];
-  merged.notes = input?.notes && typeof input.notes === "object" && !Array.isArray(input.notes)
-    ? input.notes
-    : {};
-  merged.tutorChats =
-    input?.tutorChats && typeof input.tutorChats === "object" && !Array.isArray(input.tutorChats)
-      ? input.tutorChats
-      : {};
-  merged.supplements =
-    input?.supplements && typeof input.supplements === "object" && !Array.isArray(input.supplements)
-      ? input.supplements
-      : {};
-  merged.summaries =
-    input?.summaries && typeof input.summaries === "object" && !Array.isArray(input.summaries)
-      ? input.summaries
-      : {};
-  merged.translations =
-    input?.translations && typeof input.translations === "object" && !Array.isArray(input.translations)
-      ? input.translations
-      : {};
-  merged.skills = input?.skills && typeof input.skills === "object" && !Array.isArray(input.skills)
-    ? input.skills
-    : {};
+
   const watchlist = input?.intel?.watchlist;
   const shouldUpgradeWatchlist = isUntouchedLegacyWatchlist(input?.intel);
   merged.intel = {
@@ -261,53 +303,320 @@ function normalize(input) {
   return merged;
 }
 
-export function getState() {
-  if (state) return state;
-  ensureDir();
-  if (fs.existsSync(STATE_FILE)) {
+function sanitizeUserId(userId) {
+  const raw = String(userId || "default").trim();
+  const safe = raw.replace(/[^a-zA-Z0-9_.-]/g, "");
+  return safe || "default";
+}
+
+function userFile(userId) {
+  return path.join(USERS_DIR, `${sanitizeUserId(userId)}.json`);
+}
+
+function ensureDirs() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.mkdirSync(USERS_DIR, { recursive: true });
+}
+
+function writeAtomic(targetFile, data) {
+  ensureDirs();
+  const base = path.basename(targetFile);
+  const tmp = path.join(path.dirname(targetFile), `.${base}.${process.pid}.tmp`);
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), "utf8");
+  fs.renameSync(tmp, targetFile);
+}
+
+function readLegacyFile() {
+  if (!fs.existsSync(STATE_FILE)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
+  } catch (error) {
+    console.error("[store] 读取旧版 state.json 失败：", error.message);
+    const backup = `${STATE_FILE}.broken-${Date.now()}`;
+    fs.copyFileSync(STATE_FILE, backup);
+    return null;
+  }
+}
+
+function ensureBootstrapped() {
+  if (bootstrapped) return;
+  bootstrapped = true;
+  ensureDirs();
+
+  const needShared = !fs.existsSync(SHARED_FILE);
+  const defaultFile = userFile("default");
+  const needDefault = !fs.existsSync(defaultFile) && fs.existsSync(STATE_FILE);
+  const legacy = needShared || needDefault ? readLegacyFile() : null;
+
+  if (needShared) {
+    sharedState = normalizeShared(legacy || {});
+    writeAtomic(SHARED_FILE, sharedState);
+  } else {
     try {
-      state = normalize(JSON.parse(fs.readFileSync(STATE_FILE, "utf8")));
+      sharedState = normalizeShared(JSON.parse(fs.readFileSync(SHARED_FILE, "utf8")));
     } catch (error) {
-      console.error("[store] 读取数据失败，使用新数据：", error.message);
-      const backup = `${STATE_FILE}.broken-${Date.now()}`;
-      fs.copyFileSync(STATE_FILE, backup);
-      state = defaultState();
+      console.error("[store] 读取 shared.json 失败，使用空共享状态：", error.message);
+      const backup = `${SHARED_FILE}.broken-${Date.now()}`;
+      fs.copyFileSync(SHARED_FILE, backup);
+      sharedState = normalizeShared(legacy || {});
+    }
+  }
+
+  if (needDefault && legacy) {
+    const defUser = normalizeUser(legacy);
+    userStates.set("default", defUser);
+    writeAtomic(defaultFile, defUser);
+  }
+}
+
+function getSharedState() {
+  ensureBootstrapped();
+  return sharedState;
+}
+
+function getUserState(userId = currentUserId()) {
+  ensureBootstrapped();
+  const uid = sanitizeUserId(userId);
+  if (userStates.has(uid)) return userStates.get(uid);
+
+  const file = userFile(uid);
+  let loaded;
+  if (fs.existsSync(file)) {
+    try {
+      loaded = normalizeUser(JSON.parse(fs.readFileSync(file, "utf8")));
+    } catch (error) {
+      console.error(`[store] 读取用户数据 (${uid}) 失败，启用新档案：`, error.message);
+      const backup = `${file}.broken-${Date.now()}`;
+      fs.copyFileSync(file, backup);
+      loaded = defaultUserState();
     }
   } else {
-    state = defaultState();
-    persistNow();
+    loaded = defaultUserState();
+    writeAtomic(file, loaded);
   }
-  return state;
+  userStates.set(uid, loaded);
+  return loaded;
+}
+
+function persistSharedNow() {
+  if (!sharedState) return;
+  sharedDirty = false;
+  clearTimeout(sharedWriteTimer);
+  sharedWriteTimer = null;
+  writeAtomic(SHARED_FILE, sharedState);
+}
+
+function persistUserNow(userId) {
+  const uid = sanitizeUserId(userId);
+  const data = userStates.get(uid);
+  if (!data) return;
+  dirtyUsers.delete(uid);
+  const timer = userWriteTimers.get(uid);
+  if (timer) {
+    clearTimeout(timer);
+    userWriteTimers.delete(uid);
+  }
+  writeAtomic(userFile(uid), data);
+}
+
+function scheduleSharedPersist() {
+  sharedDirty = true;
+  clearTimeout(sharedWriteTimer);
+  sharedWriteTimer = setTimeout(() => {
+    try {
+      persistSharedNow();
+    } catch (error) {
+      console.error("[store] 写入 shared.json 失败：", error.message);
+    }
+  }, 120);
+}
+
+function scheduleUserPersist(userId) {
+  const uid = sanitizeUserId(userId);
+  dirtyUsers.add(uid);
+  const prev = userWriteTimers.get(uid);
+  if (prev) clearTimeout(prev);
+  const timer = setTimeout(() => {
+    try {
+      persistUserNow(uid);
+    } catch (error) {
+      console.error(`[store] 写入用户档案 (${uid}) 失败：`, error.message);
+    }
+  }, 120);
+  userWriteTimers.set(uid, timer);
+}
+
+export function currentUserId() {
+  return sanitizeUserId(userContext.getStore() || "default");
+}
+
+export function runWithUser(userId, fn) {
+  return userContext.run(sanitizeUserId(userId), fn);
+}
+
+export function listUserIds() {
+  ensureBootstrapped();
+  const ids = new Set();
+  if (fs.existsSync(USERS_DIR)) {
+    for (const name of fs.readdirSync(USERS_DIR)) {
+      if (name.startsWith(".") || !name.endsWith(".json")) continue;
+      ids.add(name.slice(0, -5));
+    }
+  }
+  if (ids.size === 0) ids.add("default");
+  return [...ids];
+}
+
+function hasMeaningfulProgress(raw) {
+  if (!raw || typeof raw !== "object") return false;
+  return Boolean(
+    raw.profile?.onboarded ||
+      Number(raw.xp || 0) > 0 ||
+      Object.keys(raw.progress || {}).length > 0 ||
+      Object.keys(raw.notes || {}).length > 0 ||
+      Object.keys(raw.supplements || {}).length > 0 ||
+      (raw.savedIds || []).length > 0 ||
+      (raw.profile?.name && raw.profile.name !== "学习者"),
+  );
+}
+
+export function hasLegacyUserData() {
+  ensureBootstrapped();
+  const defaultFile = userFile("default");
+  let raw = null;
+  if (fs.existsSync(defaultFile)) {
+    try {
+      raw = JSON.parse(fs.readFileSync(defaultFile, "utf8"));
+    } catch {
+      raw = null;
+    }
+  } else if (fs.existsSync(STATE_FILE)) {
+    raw = readLegacyFile();
+  }
+  const has = hasMeaningfulProgress(raw);
+  return {
+    hasLegacyData: has,
+    legacyProfileName: has ? raw?.profile?.name || "学习者" : "",
+  };
+}
+
+export function initUserWorkspace(userId, displayName = "") {
+  const uid = sanitizeUserId(userId);
+  const fresh = defaultUserState();
+  if (displayName && String(displayName).trim()) {
+    fresh.profile.name = String(displayName).trim().slice(0, 24);
+  }
+  userStates.set(uid, fresh);
+  persistUserNow(uid);
+  return fresh;
+}
+
+export function claimLegacyUserData(targetUserId, displayName = "") {
+  const uid = sanitizeUserId(targetUserId);
+  const source = getUserState("default");
+  const cloned = normalizeUser(structuredClone(source));
+  if (displayName && String(displayName).trim()) {
+    cloned.profile.name = String(displayName).trim().slice(0, 24);
+  }
+  userStates.set(uid, cloned);
+  persistUserNow(uid);
+  return cloned;
+}
+
+function makeStateProxy(uid) {
+  return new Proxy(
+    {},
+    {
+      get(_target, prop) {
+        if (prop === Symbol.toStringTag) return "Object";
+        const shared = getSharedState();
+        const user = getUserState(uid);
+        if (SHARED_KEYS.has(prop)) {
+          if (activeUpdateTrack) activeUpdateTrack.shared = true;
+          return shared[prop];
+        }
+        if (activeUpdateTrack && prop !== "version" && prop !== "createdAt") {
+          activeUpdateTrack.user = true;
+        }
+        return user[prop];
+      },
+      set(_target, prop, value) {
+        const shared = getSharedState();
+        const user = getUserState(uid);
+        if (SHARED_KEYS.has(prop)) {
+          if (activeUpdateTrack) activeUpdateTrack.shared = true;
+          shared[prop] = value;
+        } else {
+          if (activeUpdateTrack) activeUpdateTrack.user = true;
+          user[prop] = value;
+        }
+        return true;
+      },
+      has(_target, prop) {
+        return prop in getSharedState() || prop in getUserState(uid);
+      },
+      ownKeys() {
+        return [...new Set([...Reflect.ownKeys(getUserState(uid)), ...SHARED_KEYS])];
+      },
+      getOwnPropertyDescriptor(_target, prop) {
+        const source = SHARED_KEYS.has(prop) ? getSharedState() : getUserState(uid);
+        if (!(prop in source)) return undefined;
+        return { enumerable: true, configurable: true, writable: true, value: source[prop] };
+      },
+    },
+  );
+}
+
+export function getState() {
+  ensureBootstrapped();
+  return makeStateProxy(currentUserId());
 }
 
 export function update(mutator) {
-  const current = getState();
-  const result = mutator(current);
-  schedulePersist();
+  const uid = currentUserId();
+  const proxy = makeStateProxy(uid);
+  const prevTrack = activeUpdateTrack;
+  const track = prevTrack || { user: false, shared: false };
+  activeUpdateTrack = track;
+  let result;
+  try {
+    result = mutator(proxy);
+  } finally {
+    activeUpdateTrack = prevTrack;
+  }
+  if (!prevTrack) {
+    if (track.user) scheduleUserPersist(uid);
+    if (track.shared) scheduleSharedPersist();
+  }
   return result;
 }
 
-export function replaceState(next) {
-  state = normalize(next);
-  persistNow();
-  return state;
+export function exportUserState(userId = currentUserId()) {
+  const user = getUserState(userId);
+  return structuredClone(user);
 }
 
-function schedulePersist() {
-  clearTimeout(writeTimer);
-  writeTimer = setTimeout(persistNow, 120);
+export function replaceState(next) {
+  const uid = currentUserId();
+  const normalized = normalizeUser(next);
+  userStates.set(uid, normalized);
+  persistUserNow(uid);
+  return normalized;
 }
 
 export function persistNow() {
-  if (!state) return;
-  ensureDir();
-  const tmp = path.join(DATA_DIR, `.state-${process.pid}.tmp`);
-  fs.writeFileSync(tmp, JSON.stringify(state, null, 2), "utf8");
-  fs.renameSync(tmp, STATE_FILE);
+  if (!bootstrapped) return;
+  if (sharedDirty) {
+    persistSharedNow();
+  }
+  for (const uid of [...dirtyUsers]) {
+    persistUserNow(uid);
+  }
 }
 
 export function recordStudy(minutes = 0, timeZone = "Asia/Shanghai") {
-  const current = getState();
+  const current = getUserState(currentUserId());
+  if (activeUpdateTrack) activeUpdateTrack.user = true;
   const today = dateKey(new Date(), timeZone);
   const yesterday = dayOffsetKey(-1, timeZone);
   const streak = current.streak;
@@ -327,7 +636,8 @@ export function recordStudy(minutes = 0, timeZone = "Asia/Shanghai") {
 }
 
 export function addXp(amount, timeZone = "Asia/Shanghai") {
-  const current = getState();
+  const current = getUserState(currentUserId());
+  if (activeUpdateTrack) activeUpdateTrack.user = true;
   const { log } = recordStudy(0, timeZone);
   const safe = Math.max(0, Math.round(amount));
   current.xp += safe;
@@ -336,7 +646,8 @@ export function addXp(amount, timeZone = "Asia/Shanghai") {
 }
 
 export function markLessonCompleted(lesson, { quizScore = 0, quizTotal = 0, minutes, linkedSkillIds = [] } = {}) {
-  const current = getState();
+  const current = getUserState(currentUserId());
+  if (activeUpdateTrack) activeUpdateTrack.user = true;
   const tz = current.profile.timezone;
   const existing = current.progress[lesson.id];
   const today = dateKey(new Date(), tz);
@@ -418,9 +729,11 @@ export function markLessonCompleted(lesson, { quizScore = 0, quizTotal = 0, minu
 }
 
 export function resetProgress({ keepProfile = true, skippedLessonIds = [] } = {}) {
-  const current = getState();
+  const uid = currentUserId();
+  const current = getUserState(uid);
   if (!keepProfile) {
-    const fresh = defaultState();
+    const fresh = defaultUserState();
+    fresh.profile.name = current.profile?.name || "学习者";
     replaceState(fresh);
     return fresh;
   }

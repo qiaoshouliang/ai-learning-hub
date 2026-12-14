@@ -44,7 +44,7 @@ export default function Onboarding() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [form, setForm] = useState({
-    name: "",
+    name: data?.profile?.name && data.profile.name !== "学习者" ? data.profile.name : "",
     level: "beginner",
     dailyMinutes: 30,
     reminderTime: "20:00",

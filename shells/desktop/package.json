@@ -1,8 +1,8 @@
 {
   "name": "ai-learning-desktop",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "private": true,
-  "description": "AI 学习工作台 macOS 桌面壳",
+  "description": "AI 学习工作台桌面壳 (Windows / macOS)",
   "author": "qiaoshouliang",
   "main": "main.js",
   "scripts": {
@@ -20,6 +20,8 @@
     "files": [
       "main.js",
       "updater.js",
+      "icon.png",
+      "icon.ico",
       "package.json"
     ],
     "mac": {
@@ -32,13 +34,24 @@
       ]
     },
     "win": {
+      "icon": "icon.ico",
       "target": [
-        "nsis"
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "AI 学习",
+      "installerIcon": "icon.ico",
+      "uninstallerIcon": "icon.ico"
     }
   },
   "devDependencies": {

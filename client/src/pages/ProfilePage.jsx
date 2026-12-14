@@ -11,11 +11,13 @@ import {
   Flame,
   Flag,
   Info,
+  KeyRound,
   Loader2,
   LogOut,
   Rocket,
   Route,
   Save,
+  ShieldCheck,
   Smartphone,
   Sparkles,
   Target,
@@ -51,7 +53,7 @@ function urlBase64ToUint8Array(base64String) {
 }
 
 export default function ProfilePage() {
-  const { data, auth, refresh, notify, logout } = useApp();
+  const { data, auth, refresh, notify, logout, changePassword } = useApp();
   const [form, setForm] = useState({
     name: data.profile.name,
     goal: data.profile.goal,
@@ -60,6 +62,9 @@ export default function ProfilePage() {
     reminderEnabled: data.settings.reminderEnabled,
   });
   const [saving, setSaving] = useState(false);
+  const [showPwdForm, setShowPwdForm] = useState(false);
+  const [pwdForm, setPwdForm] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
+  const [pwdBusy, setPwdBusy] = useState(false);
   const [pushState, setPushState] = useState("checking");
   const [pushBusy, setPushBusy] = useState(false);
   const [canInstall, setCanInstall] = useState(Boolean(window.__deferredInstallPrompt));
@@ -74,6 +79,49 @@ export default function ProfilePage() {
   useEffect(() => {
     document.title = "我的学习 · AI 学习工作台";
   }, []);
+
+  useEffect(() => {
+    setForm({
+      name: data.profile.name,
+      goal: data.profile.goal,
+      dailyMinutes: data.profile.dailyMinutes,
+      reminderTime: data.profile.reminderTime,
+      reminderEnabled: data.settings.reminderEnabled,
+    });
+  }, [
+    data.profile.name,
+    data.profile.goal,
+    data.profile.dailyMinutes,
+    data.profile.reminderTime,
+    data.settings.reminderEnabled,
+  ]);
+
+  async function handleChangePassword(event) {
+    event.preventDefault();
+    if (!pwdForm.currentPassword || !pwdForm.newPassword) return;
+    if (pwdForm.newPassword.length < 6) {
+      notify("新密码至少需要 6 位字符", "error");
+      return;
+    }
+    if (pwdForm.newPassword !== pwdForm.confirmPassword) {
+      notify("两次输入的新密码不一致", "error");
+      return;
+    }
+    setPwdBusy(true);
+    try {
+      await changePassword({
+        currentPassword: pwdForm.currentPassword,
+        newPassword: pwdForm.newPassword,
+      });
+      setPwdForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
+      setShowPwdForm(false);
+      notify("密码已修改，其他设备需使用新密码重新登录");
+    } catch (requestError) {
+      notify(requestError.message || "修改密码失败", "error");
+    } finally {
+      setPwdBusy(false);
+    }
+  }
 
   useEffect(() => {
     let alive = true;
@@ -488,6 +536,101 @@ export default function ProfilePage() {
         </div>
 
         <aside className="stack">
+          <section className="card account-card">
+            <div className="account-head">
+              <span className="account-icon">
+                <ShieldCheck size={19} />
+              </span>
+              <div>
+                <p className="eyebrow">账号与安全</p>
+                <h3>@{auth?.user?.username || "default"}</h3>
+              </div>
+              <div className="account-badges">
+                <span className={`source-state ${auth?.user?.role === "admin" ? "ok" : ""}`}>
+                  {auth?.user?.role === "admin" ? "管理员" : "成员"}
+                </span>
+              </div>
+            </div>
+            <p className="account-copy">
+              {auth?.user?.authType === "password"
+                ? "当前使用独立账号密码登录，学习进度、笔记、复习卡与竞品观察与其他成员完全隔离。"
+                : auth?.user?.authType === "access_code"
+                  ? "当前通过共享 ACCESS_CODE 登录。退出登录后可点击「注册新账号」建立个人专属空间（支持选择继承原有进度）。"
+                  : "当前实例已关闭登录校验，所有访问共享默认工作区。"}
+            </p>
+            {showPwdForm && auth?.user?.authType === "password" ? (
+              <form className="password-form" onSubmit={handleChangePassword}>
+                <input
+                  className="text-input"
+                  type="password"
+                  value={pwdForm.currentPassword}
+                  onChange={(event) => setPwdForm((p) => ({ ...p, currentPassword: event.target.value }))}
+                  placeholder="当前密码"
+                  autoComplete="current-password"
+                />
+                <input
+                  className="text-input"
+                  type="password"
+                  value={pwdForm.newPassword}
+                  onChange={(event) => setPwdForm((p) => ({ ...p, newPassword: event.target.value }))}
+                  placeholder="新密码（至少 6 位）"
+                  autoComplete="new-password"
+                />
+                <input
+                  className="text-input"
+                  type="password"
+                  value={pwdForm.confirmPassword}
+                  onChange={(event) => setPwdForm((p) => ({ ...p, confirmPassword: event.target.value }))}
+                  placeholder="确认新密码"
+                  autoComplete="new-password"
+                />
+                <div className="account-actions">
+                  <button
+                    className="btn btn-primary btn-sm"
+                    type="submit"
+                    disabled={pwdBusy || !pwdForm.currentPassword || !pwdForm.newPassword}
+                  >
+                    {pwdBusy ? <Loader2 size={14} className="spin" /> : <Save size={14} />}
+                    确认修改
+                  </button>
+                  <button
+                    className="btn btn-ghost btn-sm"
+                    type="button"
+                    onClick={() => {
+                      setShowPwdForm(false);
+                      setPwdForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
+                    }}
+                  >
+                    取消
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="account-actions">
+                {auth?.user?.authType === "password" ? (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setShowPwdForm(true)}
+                  >
+                    <KeyRound size={14} /> 修改密码
+                  </button>
+                ) : null}
+                {auth?.required ? (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={async () => {
+                      await logout();
+                    }}
+                  >
+                    <LogOut size={14} /> 退出登录
+                  </button>
+                ) : null}
+              </div>
+            )}
+          </section>
+
           <section className="card push-card">
             <div className="push-head">
               <span className="push-icon">
@@ -585,7 +728,7 @@ export default function ProfilePage() {
               <Info size={17} className="muted" />
             </div>
             <p className="data-copy">
-              学习记录保存在服务器的 data/state.json。建议每周导出一次备份，换设备或重装时不会丢进度。
+              你的个人学习记录独立保存在服务器账号档案中（知识流与中文翻译全站共享），建议定期导出个人备份。
             </p>
             <div className="data-actions">
               <a className="btn btn-secondary btn-sm" href="/api/export" download>
@@ -605,7 +748,7 @@ export default function ProfilePage() {
 
           <section className="card about-card">
             <p className="eyebrow">系统信息</p>
-            <h3>AI 研习志 v{data.version?.app || "1.2.1"}</h3>
+            <h3>AI 研习志 v{data.version?.app || "1.5.0"}</h3>
             <ul>
               <li>
                 <span>课程体系</span>
@@ -627,21 +770,11 @@ export default function ProfilePage() {
               </li>
               <li>
                 <span>数据存储</span>
-                <strong>本地 JSON · 无第三方数据库</strong>
+                <strong>多用户独立 JSON · 资讯共享</strong>
               </li>
             </ul>
             <div className="about-links">
               <Link to="/feed">查看来源状态</Link>
-              {auth.required ? (
-                <button
-                  className="btn btn-ghost btn-sm"
-                  onClick={async () => {
-                    await logout();
-                  }}
-                >
-                  <LogOut size={14} /> 退出登录
-                </button>
-              ) : null}
             </div>
           </section>
 

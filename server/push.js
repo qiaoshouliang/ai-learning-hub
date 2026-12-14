@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import * as webpush from "web-push";
 import { SECRETS_FILE } from "./paths.js";
-import { getState, update } from "./store.js";
+import { getState, listUserIds, runWithUser, update } from "./store.js";
 import { reminderText, shouldRemindNow } from "./learning.js";
 
 const SUBJECT = process.env.VAPID_SUBJECT || "mailto:ai-learning@example.com";
@@ -65,7 +65,7 @@ export async function sendTest() {
   return { ok: true };
 }
 
-export async function maybeSendReminder() {
+async function maybeSendReminderForCurrentUser() {
   const state = getState();
   if (!state.profile.onboarded) return { sent: false, reason: "尚未完成引导" };
   if (!state.settings.reminderEnabled) return { sent: false, reason: "提醒已关闭" };
@@ -91,4 +91,17 @@ export async function maybeSendReminder() {
     console.warn("[push] 提醒发送失败：", error.message);
     return { sent: false, reason: error.message, statusCode };
   }
+}
+
+export async function maybeSendReminder() {
+  const results = [];
+  for (const uid of listUserIds()) {
+    try {
+      const res = await runWithUser(uid, () => maybeSendReminderForCurrentUser());
+      results.push({ uid, ...res });
+    } catch (error) {
+      console.warn(`[push] 用户 ${uid} 提醒检查失败：`, error.message);
+    }
+  }
+  return results;
 }

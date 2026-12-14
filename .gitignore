@@ -6,5 +6,6 @@ tools/
 *.log
 .DS_Store
 shells/desktop/release/
+downloads/
 shells/ios/ios/App/Pods/
 shells/ios/ios/App/App/public/

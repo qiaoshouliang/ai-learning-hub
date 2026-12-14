@@ -46,19 +46,21 @@ function targetLoadUrl(base) {
   const url = new URL(base);
   url.searchParams.set("client", "desktop");
   url.searchParams.set("shellVersion", app.getVersion());
+  url.searchParams.set("platform", process.platform);
   return url.toString();
 }
 
 function offlineHtml(targetUrl, errorDesc) {
   const safeTarget = String(targetUrl).replace(/[<>&"]/g, "");
   const safeErr = String(errorDesc || "服务未响应").replace(/[<>&"]/g, "");
+  const refreshShortcut = process.platform === "darwin" ? "Cmd+R" : "Ctrl+R";
   return `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
 <title>AI 学习 · 连接失败</title>
 <style>
-  body { margin:0; min-height:100vh; display:grid; place-items:center; background:#070b14; color:#eaf1fb; font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; background:#070b14; color:#eaf1fb; font-family:-apple-system,BlinkMacSystemFont,"Microsoft YaHei UI","PingFang SC",sans-serif; }
   .box { max-width:460px; padding:32px; border-radius:18px; border:1px solid rgba(148,163,184,.2); background:#101a2d; text-align:center; }
   h2 { margin:0 0 10px; font-size:20px; }
   p { margin:8px 0; font-size:13px; color:#92a3ba; line-height:1.65; word-break:break-all; }
@@ -70,7 +72,7 @@ function offlineHtml(targetUrl, errorDesc) {
     <h2>无法连接到学习服务</h2>
     <p>当前连接地址：<code>${safeTarget}</code></p>
     <p>错误信息：${safeErr}</p>
-    <p>如果已切换到本地模式，请先在项目目录运行 <code>./start-ai-learning.sh</code> 或双击 <code>start-ai-learning.command</code>，然后按 <code>Cmd+R</code> 刷新，或在顶部菜单「连接」中切换本地 / 云端服务。</p>
+    <p>如果已切换到本地模式，请先启动本地服务（Windows 双击 <code>shells/desktop/start.cmd</code> 或运行 <code>npm start</code>，macOS 运行 <code>./start-ai-learning.sh</code>），然后按 <code>${refreshShortcut}</code> 刷新，或在顶部菜单「连接」中切换本地 / 云端服务。</p>
   </div>
 </body>
 </html>`)}`;
@@ -85,12 +87,14 @@ function switchServer(nextUrl) {
 }
 
 function createWindow() {
+  const iconFile = path.join(__dirname, process.platform === "win32" ? "icon.ico" : "icon.png");
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 860,
     minWidth: 760,
     minHeight: 540,
     title: "AI 学习",
+    icon: fs.existsSync(iconFile) ? iconFile : undefined,
     backgroundColor: "#f4f0e8",
     titleBarStyle: "default",
     resizable: true,
@@ -169,7 +173,12 @@ function buildMenu() {
             ],
           },
         ]
-      : []),
+      : [
+          {
+            label: "文件",
+            submenu: [{ role: "quit", label: "退出", accelerator: "Alt+F4" }],
+          },
+        ]),
     {
       label: "编辑",
       submenu: [
@@ -219,7 +228,9 @@ function buildMenu() {
     },
     {
       label: "窗口",
-      submenu: [{ role: "minimize", label: "最小化" }, { role: "zoom", label: "缩放" }],
+      submenu: isMac
+        ? [{ role: "minimize", label: "最小化" }, { role: "zoom", label: "缩放" }]
+        : [{ role: "minimize", label: "最小化" }, { role: "close", label: "关闭窗口" }],
     },
     {
       label: "帮助",
