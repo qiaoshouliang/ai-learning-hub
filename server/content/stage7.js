@@ -211,20 +211,20 @@ print("变换后左右手腕坐标:", np.round(out_kpts, 1))
 ~~~python
 import cv2
 import numpy as np
-from ultralytics import YOLO, SAM
-
-# 1. 使用高分辨 imgsz=1280 推理球场球员与高速乒乓球
-det_model = YOLO("yolo11n.pt")  # 实战中替换为自定义 P2 头微调权重 table_tennis_p2.pt
-sam2_model = SAM("sam2.1_b.pt")
 
 def detect_and_segment_rally_first_frame(video_path: str):
+    # 按需导入 Ultralytics（实战中替换为自定义 P2 头微调权重 table_tennis_p2.pt 与 sam2.1_b.pt）
+    from ultralytics import YOLO, SAM
+
+    det_model = YOLO("yolo11n.pt")
+    sam2_model = SAM("sam2.1_b.pt")
     cap = cv2.VideoCapture(video_path)
     ok, frame = cap.read()
     cap.release()
     if not ok:
         raise RuntimeError("无法读取视频首帧")
 
-    # 小目标关键参数：提高 imgsz，适当降低 conf 配合后续轨迹滤波
+    # 小目标关键参数：提高 imgsz=1280，适当降低 conf 配合后续轨迹滤波
     det_res = det_model.predict(frame, imgsz=1280, conf=0.25, iou=0.5, verbose=False)[0]
     boxes_xyxy = det_res.boxes.xyxy.cpu().numpy()
     cls_ids = det_res.boxes.cls.cpu().numpy().astype(int)
@@ -237,6 +237,36 @@ def detect_and_segment_rally_first_frame(video_path: str):
         print(f"成功定位 {len(person_boxes)} 名球员，生成像素掩码张量: {masks.shape}")
         return person_boxes, masks
     return np.empty((0, 4)), None
+
+def compute_iou(box_a: np.ndarray, box_b: np.ndarray) -> float:
+    x1, y1 = max(box_a[0], box_b[0]), max(box_a[1], box_b[1])
+    x2, y2 = min(box_a[2], box_b[2]), min(box_a[3], box_b[3])
+    inter = max(0.0, x2 - x1) * max(0.0, y2 - y1)
+    area_a = (box_a[2] - box_a[0]) * (box_a[3] - box_a[1])
+    area_b = (box_b[2] - box_b[0]) * (box_b[3] - box_b[1])
+    return inter / (area_a + area_b - inter + 1e-6)
+
+def generate_sahi_tiles(img_w: int = 1920, img_h: int = 1080, tile: int = 640, overlap: float = 0.2):
+    step = int(tile * (1.0 - overlap))
+    tiles = []
+    for y in range(0, max(1, img_h - tile + step), step):
+        for x in range(0, max(1, img_w - tile + step), step):
+            x1, y1 = min(x, img_w - tile), min(y, img_h - tile)
+            tiles.append((x1, y1, x1 + tile, y1 + tile))
+    return sorted(set(tiles))
+
+if __name__ == "__main__":
+    # 1. 演示双打队友高度重叠框与 NMS 阈值冲突
+    doubles_boxes = [[420, 220, 620, 740], [450, 240, 650, 760], [1220, 240, 1410, 750]]
+    scores = [0.91, 0.84, 0.89]
+    iou_12 = compute_iou(np.array(doubles_boxes[0]), np.array(doubles_boxes[1]))
+    kept_tight = cv2.dnn.NMSBoxes(doubles_boxes, scores, score_threshold=0.25, nms_threshold=0.50)
+    kept_loose = cv2.dnn.NMSBoxes(doubles_boxes, scores, score_threshold=0.25, nms_threshold=0.80)
+    print(f"双打交错两名球员 IoU={iou_12:.3f} | nms=0.50 仅留 {len(kept_tight)} 框(误删队友!) | nms=0.80 保留 {len(kept_loose)} 框")
+
+    # 2. 演示 SAHI 重叠切片覆盖 1080p 赛场画面
+    tiles = generate_sahi_tiles(1920, 1080, tile=640, overlap=0.2)
+    print(f"1920×1080 SAHI 640×640 (20% 重叠) 共生成 {len(tiles)} 个切片，首尾切片: {tiles[0]} .. {tiles[-1]}")
 ~~~
 
 ### 工程排雷：场边干扰物抑制与 SAM 2 记忆漂移防控
@@ -417,6 +447,31 @@ def analyze_forehand_stroke(kpts_seq: np.ndarray, fps: float = 60.0):
         "peak_elbow_angular_vel_deg_s": round(float(np.max(np.abs(angular_vel))), 1),
         "cog_shift_px": round(float(max(cog_x) - min(cog_x)), 1),
     }
+
+if __name__ == "__main__":
+    rng = np.random.default_rng(7)
+    T = 40
+    seq = np.zeros((T, 17, 2), dtype=np.float64)
+    # 构造 40 帧正手挥拍关键点：前 15 帧引拍伸展，第 16~26 帧快速挥拍发力，其余静止准备
+    for t in range(T):
+        seq[t, 6] = [500.0, 300.0]   # 右肩
+        seq[t, 8] = [540.0, 380.0]   # 右肘
+        seq[t, 11], seq[t, 12] = [470.0 + t * 0.4, 460.0], [510.0 + t * 0.4, 460.0]
+        seq[t, 15], seq[t, 16] = [460.0, 620.0], [520.0, 620.0]
+        if t < 15:
+            seq[t, 10] = [610.0 + t * 2.5, 395.0]  # 向后引拍打开肘角
+        elif t <= 26:
+            p = (t - 15) / 11.0
+            seq[t, 10] = [648.0 - p * 185.0, 395.0 - np.sin(p * np.pi) * 95.0]  # 高速前挥击球
+        else:
+            seq[t, 10] = [463.0, 395.0]
+    noisy_seq = seq + rng.normal(0.0, 2.8, size=seq.shape)  # 叠加 ±2.8px 检测毛刺
+    static_raw_std = float(np.std(noisy_seq[28:, 10, 0]))
+    filt_demo = OneEuroFilter(freq=60.0, min_cutoff=1.5, beta=0.02)
+    filtered_wrist = np.array([filt_demo(f[10]) for f in noisy_seq])
+    static_filt_std = float(np.std(filtered_wrist[28:, 0]))
+    print(f"静止准备段手腕坐标抖动标准差: 滤波前 {static_raw_std:.2f}px -> One-Euro 滤波后 {static_filt_std:.2f}px")
+    print("正手挥拍生物力学拆解:", analyze_forehand_stroke(noisy_seq, fps=60.0))
 ~~~
 
 ## 工程边界：动力链发力诊断、置信度门控与 3D 姿态抬升
@@ -589,6 +644,18 @@ def detect_table_bounces_and_fill(ball_uv: dict, total_frames: int):
             if vy_in > 3.0 and vy_out < -3.0:  # 下落转为弹起（图像 y 轴向下为正）
                 bounces.append(f_curr)
     return bounces
+
+if __name__ == "__main__":
+    # 1. ByteTrack 两阶段关联演示：2 号球员交错被挡置信度跌至 0.22，传统阈值 0.5 会直接丢跟，ByteTrack 二次救回
+    active_tracks = np.array([[100, 200, 180, 420], [500, 180, 570, 390]], dtype=float)
+    new_dets = np.array([[104, 202, 184, 422], [504, 183, 573, 392]], dtype=float)
+    det_scores = np.array([0.92, 0.22])
+    print("ByteTrack 两阶段关联结果 (track_idx, det_idx):", bytetrack_two_stage_assign(active_tracks, new_dets, det_scores))
+
+    # 2. 乒乓球触台弹跳奇点检测（图像纵坐标 v 向下增大：第 5 帧触台达到峰值 518 后迅速弹起）
+    ball_obs = {0: (210, 410), 1: (250, 442), 2: (292, 470), 3: (335, 495), 4: (378, 512),
+                5: (420, 518), 6: (460, 496), 7: (502, 470), 8: (544, 449)}
+    print("检测到的乒乓球触台弹跳帧号:", detect_table_bounces_and_fill(ball_obs, total_frames=9))
 ~~~
 
 ### 工程排雷：转播运镜补偿（CMC）与马格努斯旋转弧线外点剔除
@@ -895,37 +962,54 @@ import threading
 import time
 import cv2
 import numpy as np
-import onnxruntime as ort
+
+try:
+    import onnxruntime as ort
+except ImportError:
+    ort = None
 
 class RealtimeVisionPipeline:
-    """生产者-消费者低延迟视觉推理流水线（支持最新帧保鲜防积压）"""
-    def __init__(self, stream_url, onnx_path: str, realtime_drop_old: bool = True):
+    """生产者-消费者低延迟视觉推理流水线（支持最新帧保鲜防积压与离线模拟）"""
+    def __init__(self, stream_url: str, onnx_path: str | None = None, realtime_drop_old: bool = True):
         self.stream_url = stream_url
         self.realtime_drop_old = realtime_drop_old
         self.frame_q = queue.Queue(maxsize=2 if realtime_drop_old else 32)
         self.stop_event = threading.Event()
-        # 优先挂载 TensorRT -> CUDA -> CPU 执行提供者
-        providers = ["TensorrtExecutionProvider", "CUDAExecutionProvider", "CPUExecutionProvider"]
-        avail = [p for p in providers if p in ort.get_available_providers()]
-        self.sess = ort.InferenceSession(onnx_path, providers=avail)
-        self.input_name = self.sess.get_inputs()[0].name
-        _, _, self.in_h, self.in_w = self.sess.get_inputs()[0].shape
+        self.dropped_frames = 0
+        if ort is not None and onnx_path:
+            providers = ["TensorrtExecutionProvider", "CUDAExecutionProvider", "CPUExecutionProvider"]
+            avail = [p for p in providers if p in ort.get_available_providers()]
+            self.sess = ort.InferenceSession(onnx_path, providers=avail)
+            self.input_name = self.sess.get_inputs()[0].name
+            _, _, self.in_h, self.in_w = self.sess.get_inputs()[0].shape
+        else:
+            self.sess = None
+            self.in_h, self.in_w = 640, 640
 
-    def _capture_worker(self):
-        cap = cv2.VideoCapture(self.stream_url)
+    def _capture_worker(self, demo_total: int = 12):
+        use_demo = self.stream_url == "__demo__"
+        cap = None if use_demo else cv2.VideoCapture(self.stream_url)
         frame_id = 0
         while not self.stop_event.is_set():
-            ok, frame = cap.read()
+            if use_demo:
+                if frame_id >= demo_total:
+                    break
+                time.sleep(0.012)  # 模拟 ~80fps 采集源节奏
+                ok, frame = True, np.zeros((1080, 1920, 3), dtype=np.uint8)
+            else:
+                ok, frame = cap.read()
             if not ok:
                 break
             frame_id += 1
             if self.realtime_drop_old and self.frame_q.full():
                 try:
                     self.frame_q.get_nowait()  # 丢弃过时旧帧，保证司线零积压低延迟
+                    self.dropped_frames += 1
                 except queue.Empty:
                     pass
             self.frame_q.put((frame_id, time.perf_counter(), frame))
-        cap.release()
+        if cap is not None:
+            cap.release()
         self.stop_event.set()
 
     def preprocess(self, bgr: np.ndarray) -> np.ndarray:
@@ -934,7 +1018,7 @@ class RealtimeVisionPipeline:
         chw = np.transpose(rgb, (2, 0, 1)).astype(np.float32) / 255.0
         return np.expand_dims(chw, axis=0)
 
-    def run(self, max_frames: int = 300):
+    def run(self, max_frames: int = 300, log_every: int = 60):
         t = threading.Thread(target=self._capture_worker, daemon=True)
         t.start()
         processed = 0
@@ -944,13 +1028,21 @@ class RealtimeVisionPipeline:
             except queue.Empty:
                 continue
             blob = self.preprocess(frame)
-            outputs = self.sess.run(None, {self.input_name: blob})
+            if self.sess is not None:
+                outputs = self.sess.run(None, {self.input_name: blob})
+            else:
+                time.sleep(0.014)  # 模拟 TensorRT FP16 14ms 推理耗时
+                outputs = [np.zeros((1, 84, 8400), dtype=np.float32)]
             e2e_ms = (time.perf_counter() - ts) * 1000.0
             processed += 1
-            if processed % 60 == 0:
-                print(f"[Frame #{fid}] 端到端流水线延迟: {e2e_ms:.2f} ms | 输出张量数: {len(outputs)}")
+            if processed % log_every == 0 or processed == 1:
+                print(f"[Frame #{fid:2d}] 端到端流水线延迟: {e2e_ms:.2f} ms | 输出张量数: {len(outputs)} | 已丢弃陈旧帧: {self.dropped_frames}")
         self.stop_event.set()
         t.join(timeout=1.0)
+        print(f"流水线收工：共处理 {processed} 帧，丢弃陈旧积压帧 {self.dropped_frames} 帧（最新画面零积压）。")
+
+if __name__ == "__main__":
+    RealtimeVisionPipeline(stream_url="__demo__", realtime_drop_old=True).run(max_frames=12, log_every=4)
 ~~~
 
 ## 体育视觉硬件载体工程选型表

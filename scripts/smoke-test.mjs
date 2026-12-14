@@ -50,6 +50,11 @@ if (feed.items.length > 0) {
   const single = await request(`/api/feed/${feed.items[0].id}`);
   singleItemOk = single.id === feed.items[0].id;
 }
+const codeStatus = await request("/api/code/status");
+const codeRun = await request("/api/code/run", {
+  method: "POST",
+  body: { code: "print(2 + 2)" },
+});
 
 const checks = [
   [health.ok === true, "健康检查"],
@@ -68,6 +73,8 @@ const checks = [
   [Array.isArray(intel.presets) && intel.presets.length >= 4, "体育科技行业预设模板已就绪"],
   [singleItemOk, "单条资讯详情接口 (/api/feed/:id)"],
   [Boolean(state.profile.reminderTime), "提醒时间已设置"],
+  [codeStatus.available === true, `在线 Python 沙盒已就绪 (${codeStatus.version || "python3"})`],
+  [codeRun.ok === true && codeRun.stdout?.trim() === "4", "Python 代码运行接口 (/api/code/run)"],
 ];
 
 for (const [ok, label] of checks) {

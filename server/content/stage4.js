@@ -269,6 +269,8 @@ def train_industrial_loop():
                 val_loss += criterion(logits, yb).item() * len(xb)
                 correct += (logits.argmax(dim=-1) == yb).sum().item()
         val_loss /= 224
+        if epoch % 3 == 0:
+            print(f"Epoch {epoch:2d} | val_loss={val_loss:.4f} | val_acc={correct / 224:.3f}")
 
         if val_loss < best_val_loss - 1e-4:
             best_val_loss = val_loss
@@ -584,7 +586,7 @@ mha = CausalSelfAttention(d_model=64, n_heads=4)
 tokens = torch.randn(2, 5, 64)
 out, weights = mha(tokens)
 print("输出张量形状:", out.shape)
-print("第 0 个头注意力矩阵 (下三角因果概率和为 1):\n", torch.round(weights[0, 0], decimals=3))
+print("第 0 个头注意力矩阵 (下三角因果概率和为 1):\\n", torch.round(weights[0, 0], decimals=3))
 ~~~
 
 ## 实战排雷与深水区洞察：掩码极值陷阱、置换不变性与可解释性误区

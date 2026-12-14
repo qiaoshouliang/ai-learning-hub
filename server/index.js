@@ -53,6 +53,7 @@ import {
 } from "./tutor.js";
 import { localVersion, versionPayload } from "./version.js";
 import { publicKey, sendTest, subscribe, unsubscribe, maybeSendReminder } from "./push.js";
+import { runPythonCode, runnerStatus } from "./runner.js";
 import {
   getState,
   replaceState,
@@ -246,6 +247,22 @@ app.put("/api/sources", (req, res) => {
 app.post("/api/sources/reset", (req, res) => {
   resetSources();
   res.json({ ok: true, sources: sourceHealth(), feed: feedOverview() });
+});
+
+app.get("/api/code/status", async (req, res) => {
+  res.json(await runnerStatus());
+});
+
+app.post("/api/code/run", async (req, res, next) => {
+  try {
+    const result = await runPythonCode({ code: req.body?.code });
+    res.json(result);
+  } catch (error) {
+    if (error.status) {
+      return res.status(error.status).json({ error: error.message });
+    }
+    next(error);
+  }
 });
 
 app.get("/api/lessons/:id", (req, res) => {
@@ -504,7 +521,7 @@ app.use((req, res, next) => {
 app.use((error, req, res, next) => {
   console.error("[server]", error);
   if (res.headersSent) return next(error);
-  const status = /不存在|无效|未解锁|尚未/.test(error.message || "") ? 400 : 500;
+  const status = error.status || (/不存在|无效|未解锁|尚未/.test(error.message || "") ? 400 : 500);
   res.status(status).json({ error: error.message || "服务器内部错误" });
 });
 

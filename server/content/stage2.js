@@ -683,6 +683,8 @@ print("防泄漏填充的第3天训练样本值:", train_df["spend_clean"].iloc[
 
 ~~~python
 import os
+import time
+from types import SimpleNamespace
 from dotenv import load_dotenv
 from openai import OpenAI
 
@@ -694,9 +696,11 @@ client = OpenAI(
     base_url=os.environ.get("LLM_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1"),
 )
 
-def stream_chat(user_prompt: str, model: str = "qwen-plus") -> str:
+def stream_chat(user_prompt: str, model: str = "qwen-plus", _demo_stream=None) -> str:
+    t0 = time.perf_counter()
+    ttft_ms = None
     chunks: list[str] = []
-    stream = client.chat.completions.create(
+    stream = _demo_stream or client.chat.completions.create(
         model=model,
         messages=[
             {"role": "system", "content": "你是一针见血的 AI 架构导师。"},
@@ -708,11 +712,27 @@ def stream_chat(user_prompt: str, model: str = "qwen-plus") -> str:
     for event in stream:
         # 注意防御性判空：部分心跳 chunk 或 usage 尾包的 choices 可能为空或 content 为 None
         if event.choices and event.choices[0].delta.content:
+            if ttft_ms is None:
+                ttft_ms = (time.perf_counter() - t0) * 1000.0
             piece = event.choices[0].delta.content
             print(piece, end="", flush=True)
             chunks.append(piece)
-    print()
+    total_ms = (time.perf_counter() - t0) * 1000.0
+    print(f"\\n[延迟统计] 首字延迟 TTFT={ttft_ms or 0:.1f}ms | 端到端总耗时 E2E={total_ms:.1f}ms")
     return "".join(chunks)
+
+if __name__ == "__main__":
+    if os.environ.get("LLM_API_KEY"):
+        stream_chat("用两句话解释为什么大模型交互必须开启 stream=True")
+    else:
+        def _mock_sse_chunks():
+            tokens = ["开启 ", "stream=True 后，", "服务端每采样出 1 个 Token ", "就经 SSE 立刻推送，", "首字延迟降至 ", "百毫秒级。"]
+            for tok in tokens:
+                time.sleep(0.05)
+                yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=tok))])
+            yield SimpleNamespace(choices=[])  # 模拟尾包心跳空 choices 防御判空
+        print("[本地演示模式] 模拟 SSE 分块流式推送:")
+        stream_chat("demo", _demo_stream=_mock_sse_chunks())
 ~~~
 
 ## 千条样本高并发引擎：\`asyncio.Semaphore\` + 含抖动指数退避
@@ -732,6 +752,8 @@ def stream_chat(user_prompt: str, model: str = "qwen-plus") -> str:
 ~~~python
 import asyncio
 import random
+import time
+from types import SimpleNamespace
 from openai import APIConnectionError, APITimeoutError, AsyncOpenAI, RateLimitError
 
 async def call_with_backoff(
@@ -740,6 +762,7 @@ async def call_with_backoff(
     item_id: str,
     prompt: str,
     max_retries: int = 4,
+    base_delay: float = 1.0,
 ) -> dict:
     # Semaphore 并发闸门：确保同一时刻最多只有 N 个请求在途飞行
     async with sem:
@@ -756,15 +779,40 @@ async def call_with_backoff(
                 if attempt == max_retries:
                     return {"id": item_id, "ok": False, "error": f"重试耗尽: {type(err).__name__}"}
                 # 指数退避 + 随机抖动打散重发洪峰（注意必须用异步 asyncio.sleep 而非阻塞的 time.sleep！）
-                delay = min(16.0, 1.0 * (2 ** attempt)) + random.uniform(0.05, 0.55)
+                delay = min(16.0, base_delay * (2 ** attempt)) + random.uniform(0.02, 0.08)
                 print(f"[{item_id}] 触发瞬时限流/超时，{delay:.2f}s 后第 {attempt+1} 次重试...")
                 await asyncio.sleep(delay)
 
-async def batch_evaluate(samples: list[dict], concurrency: int = 15) -> list[dict]:
-    aclient = AsyncOpenAI(api_key="sk-placeholder", base_url="http://localhost:8000/v1")
+async def batch_evaluate(samples: list[dict], concurrency: int = 15, aclient=None, base_delay: float = 1.0) -> list[dict]:
+    client_inst = aclient or AsyncOpenAI(api_key="sk-placeholder", base_url="http://localhost:8000/v1")
     sem = asyncio.Semaphore(concurrency)
-    tasks = [call_with_backoff(aclient, sem, s["id"], s["prompt"]) for s in samples]
+    tasks = [call_with_backoff(client_inst, sem, s["id"], s["prompt"], base_delay=base_delay) for s in samples]
     return await asyncio.gather(*tasks)
+
+if __name__ == "__main__":
+    class _DemoRateLimit(RateLimitError):
+        def __init__(self, msg="429 simulated"):
+            Exception.__init__(self, msg)
+
+    class _MockAsyncCompletions:
+        def __init__(self):
+            self.calls = 0
+
+        async def create(self, **kwargs):
+            self.calls += 1
+            await asyncio.sleep(0.08)
+            if self.calls in (2, 4):  # 故意在第 2、4 次请求注入瞬时 429 限流
+                raise _DemoRateLimit()
+            prompt = kwargs["messages"][0]["content"]
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=f"已评测:{prompt}"))])
+
+    mock_client = SimpleNamespace(chat=SimpleNamespace(completions=_MockAsyncCompletions()))
+    demo_samples = [{"id": f"case-{i}", "prompt": f"样本{i}"} for i in range(1, 7)]
+    t0 = time.perf_counter()
+    results = asyncio.run(batch_evaluate(demo_samples, concurrency=3, aclient=mock_client, base_delay=0.08))
+    print(f"并发批量完成 {sum(r['ok'] for r in results)}/{len(results)} 条，总耗时 {(time.perf_counter()-t0)*1000:.0f}ms")
+    for r in results:
+        print(" ->", r)
 ~~~
 
 ## 常见误区与工程排雷

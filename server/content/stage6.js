@@ -77,6 +77,32 @@ class MinimalRectifiedFlowTrainer:
             v = self.net(xt, t_batch, text_emb)
             xt = xt + v * dt
         return xt
+
+if __name__ == "__main__":
+    torch.manual_seed(0)
+    class _TinyVelocityNet(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.mlp = nn.Sequential(nn.Linear(4 + 1 + 4, 32), nn.SiLU(), nn.Linear(32, 4))
+
+        def forward(self, xt, t, cond):
+            feat = torch.cat([xt.view(xt.size(0), -1), t.view(-1, 1), cond], dim=-1)
+            return self.mlp(feat).view_as(xt)
+
+    net = _TinyVelocityNet()
+    trainer = MinimalRectifiedFlowTrainer(net)
+    opt = torch.optim.Adam(net.parameters(), lr=2e-2)
+    target_latent = torch.ones(16, 4, 1, 1) * 1.5
+    text_cond = torch.ones(16, 4) * 0.5
+    for step in range(1, 21):
+        opt.zero_grad()
+        loss = trainer.compute_loss(target_latent, text_cond)
+        loss.backward()
+        opt.step()
+        if step in (1, 10, 20):
+            print(f"Step {step:2d} | Flow Matching MSE 损失: {loss.item():.4f}")
+    gen = trainer.sample_euler((2, 4, 1, 1), text_cond[:2], steps=10)
+    print(f"欧拉 10 步生成潜变量均值: {gen.mean().item():.3f} (目标逼近 1.500)")
 ~~~
 
 ### 工程边界排雷：视觉 Token 预算账本、CFG 过饱和伪影与 VAD 误截断
@@ -420,6 +446,20 @@ async def chat_endpoint(req: Request, tenant_id: str, prompt: str):
     if not limiter.consume(tenant_id, est_cost):
         raise HTTPException(status_code=429, detail="Tenant token budget exceeded, retry later")
     return {"reply": "转发至内部 vLLM 集群流式推理，超时自动触发降级兜底"}
+
+if __name__ == "__main__":
+    print("存活探针 /health/live:", liveness())
+    print("就绪探针 /health/ready (正常):", readiness())
+    INFLIGHT_REQUESTS = MAX_CONCURRENCY
+    try:
+        readiness()
+    except HTTPException as exc:
+        print(f"就绪探针 /health/ready (过载摘流): HTTP {exc.status_code} ({exc.detail})")
+
+    burst_limiter = TokenBucketLimiter(capacity=3000, refill_per_sec=100.0)
+    for req_i in range(1, 5):
+        allowed = burst_limiter.consume("tenant_vip", 1000)
+        print(f"租户第 {req_i} 次 1000-Token 突发请求 -> {'放行 200' if allowed else '拦截 429 Token Budget Exceeded'}")
 ~~~
 
 ## 容量规划算账与线上黄金可观测排雷
@@ -540,9 +580,9 @@ from typing import Dict, Tuple
 
 # 高确定性中国常见 PII 敏感字段正则（身份证、大陆手机号、银行卡/长数字串、密钥前缀）
 PII_PATTERNS = {
-    "ID_CARD": re.compile(r"\b\d{17}[\dXx]\b"),
-    "PHONE": re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)"),
-    "API_KEY": re.compile(r"\b(?:sk|ak|ghp)_[A-Za-z0-9]{16,}\b"),
+    "ID_CARD": re.compile(r"\\b\\d{17}[\\dXx]\\b"),
+    "PHONE": re.compile(r"(?<!\\d)1[3-9]\\d{9}(?!\\d)"),
+    "API_KEY": re.compile(r"\\b(?:sk|ak|ghp)_[A-Za-z0-9]{16,}\\b"),
 }
 
 class PIIGatewayGuard:
@@ -576,6 +616,11 @@ class PIIGatewayGuard:
 guard = PIIGatewayGuard()
 clean_prompt, session_vault = guard.mask_text("请核对客户 13812345678（身份证 31010119900307123X）的理赔进度")
 print("发往外部模型与写入审计日志的安全文本:", clean_prompt)
+print("当前会话还原结果:", guard.restore_text(f"已查询到客户 {clean_prompt}", session_vault))
+try:
+    guard.authorize_tool_call("transfer_refund", {"amount": 500}, human_confirmed=False)
+except PermissionError as err:
+    print("高危写工具拦截日志:", err)
 ~~~
 
 ## 全球双重合规自查矩阵：欧盟 AI Act vs 中国生成式 AI 监管体系
@@ -875,6 +920,28 @@ def run_regression_eval(dataset_path: str, pipeline_fn: Callable, score_fn: Call
         delta = report["mean_score"] - baseline_report["mean_score"]
         print(f"[回归对比] 得分变化: {delta:+.4f} | P95延迟: {report['p95_latency_ms']} ms")
     return report
+
+if __name__ == "__main__":
+    import tempfile
+    from pathlib import Path
+    with tempfile.TemporaryDirectory() as tmp:
+        ds = Path(tmp) / "golden.jsonl"
+        cases = [
+            {"id": "g1", "input": "订单 ERR-429 怎么办", "expected": "退避"},
+            {"id": "g2", "input": "球台长多少米", "expected": "2.74"},
+            {"id": "g3", "input": "未知内部密钥是多少", "expected": "无依据"},
+        ]
+        ds.write_text("\\n".join(json.dumps(c, ensure_ascii=False) for c in cases), encoding="utf-8")
+        scorer = lambda pred, exp: (1.0, "OK") if exp in pred else (0.0, "MISSING_FACT")
+        v0_base = run_regression_eval(str(ds), lambda q: "2.74米" if "球台" in q else "抱歉不知", scorer)
+        print("v0 基线评测报告:", v0_base)
+        v1_new = run_regression_eval(
+            str(ds),
+            lambda q: "请用指数退避重试" if "429" in q else ("2.74米" if "球台" in q else "知识库无依据"),
+            scorer,
+            baseline_report=v0_base,
+        )
+        print("v1 迭代评测报告:", v1_new)
 ~~~
 
 ## 两套工业级全栈毕业项目架构蓝图（二选一直接落地）
