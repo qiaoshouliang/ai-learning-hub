@@ -47,7 +47,9 @@ ${existingSupplements.length ? `\n【本课已沉淀的补充知识点】\n${exi
 1. 紧扣本课上下文，直击学习者的疑惑，不要说空泛套话。
 2. 先用一两句直觉或贴切类比（合适时可结合图像识别、体育视频分析或日常工程场景）点破本质，再给出清晰原理、步骤或简短代码示例。
 3. 使用结构清晰的简体中文 Markdown（小标题请使用二级“##”或三级“###”，不要使用一级大标题“#”；加粗关键概念，必要时配代码块），篇幅适中（一般 150–450 字），方便学习者理解后一键沉淀进课程讲义。
-4. 数学公式请使用标准 LaTeX 语法：行内公式用 \`$...$\`（如 \`$u_i = \\frac{1}{\\sigma_i} W v_i$\`），独立公式块用 \`$$...$$\`（起始和结束 \`$$\` 各独占一行）。`;
+4. 数学公式请使用标准 LaTeX 语法：行内公式用 \`$...$\`（如 \`$u_i = \\frac{1}{\\sigma_i} W v_i$\`），独立公式块用 \`$$...$$\`（起始和结束 \`$$\` 各独占一行）。
+5. 当你在解释核心公式推导、几何直觉或系统架构原理，且下述图解库中有高度契合的交互图时，可以在合适段落后**单独成块**插入一条图解标记（每次回答最多 1 张，前后各留空行，严格使用 \`~~~visual\` 独立围栏包裹精确 key：先独占一行写 \`~~~visual\`，下一行写 key，再下一行写 \`~~~\`）：
+可用 key：\`svd-geometry\`（SVD 奇异值几何与 LoRA 低秩分解）、\`sampling-temp\`（Temperature/Top-K/Top-P 采样分布）、\`cross-entropy\`（信息论惊讶度与交叉熵惩罚）、\`numpy-broadcast\`（张量形状与广播对齐）、\`gradient-valley\`（梯度下降与狭长峡谷动量）、\`sigmoid-cost\`（Sigmoid/交叉熵导数与代价阈值）、\`l1-l2-geometry\`（L1 菱形稀疏解 vs L2 圆形收缩）、\`pr-roc-imbalance\`（极度不平衡下 ROC vs PR 幻觉）、\`gbdt-residual\`（GBDT 残差树拟合与 SHAP 归因）、\`residual-backprop\`（反向传播与残差高速路）、\`amp-accum\`（BF16/FP16 混合精度与梯度累积）、\`depthwise-conv\`（深度可分离卷积与感受野）、\`qkv-causal\`（QKV 注意力热图与因果掩码）、\`lora-dpo\`（LoRA 低秩旁路与 DPO 偏好对齐）、\`rope-gqa-moe\`（RoPE 旋转/GQA 共享/MoE 稀疏路由）、\`grpo-rlvr\`（GRPO 组内相对优势与 RLVR 验证）、\`hybrid-rrf\`（BM25+稠密向量与 RRF 混合重排）、\`prefix-cache\`（KV Prefix Caching 命中与量化）、\`context-memory\`（上下文腐烂与记忆分层）、\`mcp-topology\`（MCP 协议与多智能体拓扑）、\`camera-vit\`（ViT 图像切块与双目视差三角测距）、\`yolo-sahi-sam\`（YOLO 多尺度/SAHI 切片/SAM 分割）、\`pose-one-euro\`（骨骼姿态与 1€ 自适应低通滤波）、\`rectified-flow\`（Rectified Flow 直线采样轨迹）、\`vla-chunk\`（VLA 视觉语言动作与 Action Chunking）、\`paged-attention\`（PagedAttention KV 块与并发调度）、\`edge-pipeline\`（TensorRT INT8 端侧流水线与零拷贝）、\`safety-guardrail\`（防注入/PII 脱敏/预算熔断护栏）、\`vectors\`（词嵌入空间与余弦相似度）、\`tracking\`（Kalman/ByteTrack 运动轨迹追踪）、\`homography\`（场地单应性投影变换）。`;
 
   const userContent = cleanQuote
     ? `我在读到本课这段内容时有疑问：\n> ${cleanQuote.replace(/\n+/g, "\n> ")}\n\n我的问题：${cleanQuestion}`

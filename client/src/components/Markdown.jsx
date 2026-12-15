@@ -6,6 +6,7 @@ import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
 import { Check, Copy, Loader2, Pencil, Play, RotateCcw, Terminal, X } from "lucide-react";
 import { api } from "../api.js";
+import { InlineConceptVisual } from "./ConceptVisual.jsx";
 
 function flattenText(node) {
   if (typeof node === "string") return node;
@@ -311,6 +312,11 @@ function CodeBlock({ children, ...props }) {
   const codeEl = Array.isArray(children) ? children[0] : children;
   const langMatch = String(codeEl?.props?.className || "").match(/language-([\w-]+)/i);
   const lang = langMatch ? langMatch[1].toLowerCase() : "";
+
+  if (lang === "visual") {
+    return <InlineConceptVisual visualKey={originalText.trim()} />;
+  }
+
   const isPython = lang === "python" || lang === "py";
   const langLabel = LANG_LABELS[lang] || (lang ? lang.toUpperCase() : "Code");
 
