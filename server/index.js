@@ -55,6 +55,7 @@ import {
   askLessonTutor,
   clearLessonChat,
   createLessonSupplement,
+  deleteLessonChatMessage,
   deleteLessonSupplement,
   getLessonTutorData,
   updateLessonSupplement,
@@ -337,6 +338,10 @@ app.post("/api/lessons/:id/ask", async (req, res) => {
 
 app.delete("/api/lessons/:id/chat", (req, res) => {
   res.json(clearLessonChat(req.params.id));
+});
+
+app.delete("/api/lessons/:id/chat/:messageId", (req, res) => {
+  res.json(deleteLessonChatMessage(req.params.id, req.params.messageId));
 });
 
 app.post("/api/lessons/:id/supplements", async (req, res) => {

@@ -266,6 +266,7 @@ export default function LessonTutor({
   const [localQuestion, setLocalQuestion] = useState("");
   const [asking, setAsking] = useState(false);
   const [distillingId, setDistillingId] = useState("");
+  const [deletingId, setDeletingId] = useState("");
   const inputRef = useRef(null);
   const listRef = useRef(null);
   const prevLenRef = useRef(messages.length);
@@ -382,6 +383,27 @@ export default function LessonTutor({
     }
   }
 
+  async function deleteMessage(message, isPairSupplemented) {
+    if (deletingId || asking || distillingId) return;
+    const confirmText = isPairSupplemented
+      ? "确定删除这一轮随堂问答吗？（已补充到课程正文的讲义与复习卡会保留）"
+      : "确定删除这一轮随堂问答吗？";
+    if (!window.confirm(confirmText)) return;
+    setDeletingId(message.id);
+    try {
+      const result = await api(
+        `/api/lessons/${encodeURIComponent(lessonId)}/chat/${encodeURIComponent(message.id)}`,
+        { method: "DELETE" },
+      );
+      onMessagesChange(result.messages);
+      notify("已删除该条随堂问答");
+    } catch (error) {
+      notify(error.message, "error");
+    } finally {
+      setDeletingId("");
+    }
+  }
+
   const qaCount = messages.filter((item) => item.role === "assistant").length;
 
   return (
@@ -449,7 +471,8 @@ export default function LessonTutor({
               type="button"
               className="icon-btn"
               onClick={clearHistory}
-              title="清空对话记录（保留已补充讲义）"
+              disabled={asking || Boolean(deletingId)}
+              title="清空全部对话记录（保留已补充讲义）"
             >
               <Trash2 size={15} />
             </button>
@@ -505,39 +528,61 @@ export default function LessonTutor({
               </p>
             ) : null}
 
-            {messages.map((msg) => {
+            {messages.map((msg, index) => {
+              const pairedAssistant =
+                msg.role === "assistant"
+                  ? msg
+                  : messages[index + 1]?.role === "assistant"
+                    ? messages[index + 1]
+                    : null;
               const isSupplemented = msg.supplementedId && supplementIds.has(msg.supplementedId);
+              const isPairSupplemented = Boolean(
+                pairedAssistant?.supplementedId && supplementIds.has(pairedAssistant.supplementedId),
+              );
+              const isDeletingThis = deletingId === msg.id;
               return (
                 <article key={msg.id} className={`tutor-msg ${msg.role}`}>
                   <div className="tutor-msg-meta">
                     <span className="tutor-role-badge">
                       {msg.role === "assistant" ? "随堂导师解析" : "我的提问"}
                     </span>
-                    {msg.role === "assistant" ? (
-                      isSupplemented ? (
-                        <button
-                          type="button"
-                          className="tutor-meta-action done"
-                          onClick={() => locateSupplement(msg.supplementedId)}
-                        >
-                          <Check size={12} /> 已归档入讲义 · 查看
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="tutor-meta-action"
-                          disabled={Boolean(distillingId)}
-                          onClick={() => distillMessage(msg)}
-                        >
-                          {distillingId === msg.id ? (
-                            <Loader2 size={12} className="spin" />
-                          ) : (
-                            <BookPlus size={12} />
-                          )}
-                          {distillingId === msg.id ? "提炼中…" : "补充到讲义"}
-                        </button>
-                      )
-                    ) : null}
+                    <div className="tutor-msg-actions">
+                      {msg.role === "assistant" ? (
+                        isSupplemented ? (
+                          <button
+                            type="button"
+                            className="tutor-meta-action done"
+                            onClick={() => locateSupplement(msg.supplementedId)}
+                          >
+                            <Check size={12} /> 已归档入讲义 · 查看
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="tutor-meta-action"
+                            disabled={Boolean(distillingId) || Boolean(deletingId)}
+                            onClick={() => distillMessage(msg)}
+                          >
+                            {distillingId === msg.id ? (
+                              <Loader2 size={12} className="spin" />
+                            ) : (
+                              <BookPlus size={12} />
+                            )}
+                            {distillingId === msg.id ? "提炼中…" : "补充到讲义"}
+                          </button>
+                        )
+                      ) : null}
+                      <button
+                        type="button"
+                        className="tutor-meta-delete"
+                        disabled={asking || Boolean(deletingId) || Boolean(distillingId)}
+                        onClick={() => deleteMessage(msg, isPairSupplemented)}
+                        title="删除这一轮问答"
+                        aria-label="删除这一轮问答"
+                      >
+                        {isDeletingThis ? <Loader2 size={12} className="spin" /> : <Trash2 size={12} />}
+                      </button>
+                    </div>
                   </div>
 
                   {msg.quote ? (
@@ -575,7 +620,7 @@ export default function LessonTutor({
                         <button
                           type="button"
                           className="tutor-distill-btn"
-                          disabled={Boolean(distillingId)}
+                          disabled={Boolean(distillingId) || Boolean(deletingId)}
                           onClick={() => distillMessage(msg)}
                         >
                           {distillingId === msg.id ? (

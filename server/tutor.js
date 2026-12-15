@@ -108,6 +108,46 @@ export function clearLessonChat(lessonId) {
   return { ok: true, messages: [] };
 }
 
+export function deleteLessonChatMessage(lessonId, messageId) {
+  const lesson = lessonById.get(lessonId);
+  if (!lesson) throw new Error("课程不存在");
+  const targetId = String(messageId || "").trim();
+  if (!targetId) throw new Error("答疑记录标识无效");
+
+  let removedIds = [];
+  update((current) => {
+    const list = current.tutorChats?.[lessonId] || [];
+    const index = list.findIndex((item) => item.id === targetId);
+    if (index === -1) return;
+
+    const removeSet = new Set([targetId]);
+    if (list[index].role === "assistant" && index > 0 && list[index - 1]?.role === "user") {
+      removeSet.add(list[index - 1].id);
+    } else if (
+      list[index].role === "user" &&
+      index + 1 < list.length &&
+      list[index + 1]?.role === "assistant"
+    ) {
+      removeSet.add(list[index + 1].id);
+    }
+
+    removedIds = [...removeSet];
+    const remaining = list.filter((item) => !removeSet.has(item.id));
+    if (remaining.length > 0) {
+      current.tutorChats[lessonId] = remaining;
+    } else if (current.tutorChats) {
+      delete current.tutorChats[lessonId];
+    }
+  });
+
+  return {
+    ok: true,
+    removed: removedIds.length > 0,
+    removedIds,
+    messages: getState().tutorChats?.[lessonId] || [],
+  };
+}
+
 const LATEX_CMD_AFTER_JSON_ESCAPE_RE =
   /^(?:b(?:egin|eta|ig[lr]?|ar|f|oldsymbol|inom|oxed|mod)\b|f[a-zA-Z]+|n(?:abla|eq|exists|ot\b|u\b|orm|ewline|parallel)|r(?:ight|ho|angle|ceil|floor)|t(?:ext|imes|heta|au|op|ilde|anh|riangle|hin|quad|o(?![a-zA-Z0-9])))/;
 

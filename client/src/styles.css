@@ -8859,6 +8859,39 @@ ol {
   color: var(--green);
 }
 
+.tutor-msg-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.tutor-meta-delete {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--dim);
+  display: inline-grid;
+  place-items: center;
+  opacity: 0.72;
+  transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+}
+
+.tutor-meta-delete:hover:not(:disabled),
+.tutor-meta-delete:focus-visible {
+  opacity: 1;
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 34%, transparent);
+  background: color-mix(in srgb, var(--red) 9%, var(--panel));
+}
+
+.tutor-meta-delete:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .tutor-msg-quote {
   display: flex;
   align-items: flex-start;
