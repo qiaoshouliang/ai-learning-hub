@@ -10127,3 +10127,60 @@ ol {
   display: grid;
   gap: 8px;
 }
+
+/* ==========================================================================
+   KaTeX Math Formula Typography (Paper & Ink Themes, v1.5.1)
+   ========================================================================== */
+
+.markdown .katex,
+.inline-md .katex {
+  font-size: 1.06em;
+  color: inherit;
+}
+
+.markdown .katex-display {
+  margin: 14px 0;
+  padding: 13px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+}
+
+.markdown .katex-display > .katex {
+  font-size: 1.1em;
+  white-space: nowrap;
+}
+
+.markdown.tutor-md .katex-display,
+.markdown.supplement-markdown .katex-display {
+  margin: 12px 0;
+  padding: 11px 14px;
+}
+
+.inline-md .katex-display {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.inline-md code {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.katex-error {
+  color: var(--red) !important;
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}

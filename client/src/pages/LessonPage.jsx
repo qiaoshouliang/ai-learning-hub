@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { api } from "../api.js";
 import { useApp } from "../store.jsx";
-import Markdown from "../components/Markdown.jsx";
+import Markdown, { InlineMarkdown } from "../components/Markdown.jsx";
 import ConceptVisual from "../components/ConceptVisual.jsx";
 import LessonTutor, { LessonSupplements } from "../components/LessonTutor.jsx";
 
@@ -152,7 +152,9 @@ function Quiz({ questions = [], lessonId, onFinish, onOpenTutor, existingScore =
           ))}
         </div>
       </div>
-      <h4>{question.q}</h4>
+      <h4>
+        <InlineMarkdown>{question.q}</InlineMarkdown>
+      </h4>
       <div className="quiz-options">
         {question.options.map((option, optionIndex) => {
           const isSelected = selected === optionIndex;
@@ -170,7 +172,7 @@ function Quiz({ questions = [], lessonId, onFinish, onOpenTutor, existingScore =
               }}
             >
               <span className="option-letter">{String.fromCharCode(65 + optionIndex)}</span>
-              <span>{option}</span>
+              <InlineMarkdown>{option}</InlineMarkdown>
               {isCorrect ? <Check size={17} /> : null}
               {isWrong ? <X size={17} /> : null}
             </button>
@@ -180,7 +182,9 @@ function Quiz({ questions = [], lessonId, onFinish, onOpenTutor, existingScore =
       {revealed ? (
         <div className={`quiz-explain ${selected === question.answer ? "ok" : "bad"}`}>
           <strong>{selected === question.answer ? "回答正确" : "再推敲一步"}</strong>
-          <p>{question.explain}</p>
+          <p>
+            <InlineMarkdown>{question.explain}</InlineMarkdown>
+          </p>
         </div>
       ) : null}
       <div className="quiz-actions">
@@ -636,14 +640,14 @@ export default function LessonPage() {
             <ul>
               {lesson.keyPoints.map((point) => (
                 <li key={point}>
-                  <Check size={14} /> <span>{point}</span>
+                  <Check size={14} /> <InlineMarkdown>{point}</InlineMarkdown>
                 </li>
               ))}
               {extraKeyPoints.map((entry) => (
                 <li key={entry.id} className="supplement-keypoint">
                   <Check size={14} />
                   <span>
-                    {entry.text} <em>问答补充</em>
+                    <InlineMarkdown>{entry.text}</InlineMarkdown> <em>问答补充</em>
                   </span>
                 </li>
               ))}
@@ -656,7 +660,9 @@ export default function LessonPage() {
               <strong>动手练习</strong>
               <em>10–15 分钟</em>
             </div>
-            <p>{lesson.practice}</p>
+            <p>
+              <InlineMarkdown>{lesson.practice}</InlineMarkdown>
+            </p>
           </section>
 
           <section className="quiz-section" id="quiz">

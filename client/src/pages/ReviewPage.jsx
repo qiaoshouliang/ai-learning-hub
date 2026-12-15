@@ -14,6 +14,7 @@ import {
 import { api, relativeTime } from "../api.js";
 import { useApp } from "../store.jsx";
 import PageHeader from "../components/PageHeader.jsx";
+import { InlineMarkdown } from "../components/Markdown.jsx";
 
 const GRADES = [
   { grade: 0, label: "重来", hint: "10 分钟", tone: "again", key: "1" },
@@ -263,7 +264,9 @@ export default function ReviewPage() {
                   <em>第 {done + 1} 张 / 共 {deckTotal} 张</em>
                 </span>
                 <span className="flashcard-label">问题</span>
-                <strong>{current.front}</strong>
+                <strong>
+                  <InlineMarkdown>{current.front}</InlineMarkdown>
+                </strong>
                 <span className="flashcard-tip">
                   <RotateCcw size={14} /> 想好答案后，点击卡片或按空格翻面
                 </span>
@@ -274,7 +277,9 @@ export default function ReviewPage() {
                   <em>{current.lessonTitle}</em>
                 </span>
                 <span className="flashcard-label">答案</span>
-                <strong>{current.back}</strong>
+                <strong>
+                  <InlineMarkdown>{current.back}</InlineMarkdown>
+                </strong>
                 <span className="flashcard-tip">你的回忆有多接近？诚实选择，排期才准确。</span>
               </div>
             </div>

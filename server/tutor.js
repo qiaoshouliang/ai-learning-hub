@@ -46,7 +46,8 @@ ${existingSupplements.length ? `\n【本课已沉淀的补充知识点】\n${exi
 回答准则：
 1. 紧扣本课上下文，直击学习者的疑惑，不要说空泛套话。
 2. 先用一两句直觉或贴切类比（合适时可结合图像识别、体育视频分析或日常工程场景）点破本质，再给出清晰原理、步骤或简短代码示例。
-3. 使用结构清晰的简体中文 Markdown（小标题请使用二级“##”或三级“###”，不要使用一级大标题“#”；加粗关键概念，必要时配代码块），篇幅适中（一般 150–420 字），方便学习者理解后一键沉淀进课程讲义。`;
+3. 使用结构清晰的简体中文 Markdown（小标题请使用二级“##”或三级“###”，不要使用一级大标题“#”；加粗关键概念，必要时配代码块），篇幅适中（一般 150–450 字），方便学习者理解后一键沉淀进课程讲义。
+4. 数学公式请使用标准 LaTeX 语法：行内公式用 \`$...$\`（如 \`$u_i = \\frac{1}{\\sigma_i} W v_i$\`），独立公式块用 \`$$...$$\`（起始和结束 \`$$\` 各独占一行）。`;
 
   const userContent = cleanQuote
     ? `我在读到本课这段内容时有疑问：\n> ${cleanQuote.replace(/\n+/g, "\n> ")}\n\n我的问题：${cleanQuestion}`
@@ -63,7 +64,7 @@ ${existingSupplements.length ? `\n【本课已沉淀的补充知识点】\n${exi
     { role: "user", content: userContent },
   ];
 
-  const answer = await chat(llmMessages, { maxTokens: 950, temperature: 0.3 });
+  const answer = await chat(llmMessages, { maxTokens: 1500, temperature: 0.3 });
   const nowIso = new Date().toISOString();
   const userMessage = {
     id: makeId("u"),
@@ -105,7 +106,70 @@ export function clearLessonChat(lessonId) {
   return { ok: true, messages: [] };
 }
 
-function parseDistilledJson(rawText) {
+const LATEX_CMD_AFTER_JSON_ESCAPE_RE =
+  /^(?:b(?:egin|eta|ig[lr]?|ar|f|oldsymbol|inom|oxed|mod)\b|f[a-zA-Z]+|n(?:abla|eq|exists|ot\b|u\b|orm|ewline|parallel)|r(?:ight|ho|angle|ceil|floor)|t(?:ext|imes|heta|au|op|ilde|anh|riangle|hin|quad|o(?![a-zA-Z0-9])))/;
+
+function fixLatexBackslashesInJsonSlice(rawSlice) {
+  let out = "";
+  let inString = false;
+  for (let i = 0; i < rawSlice.length; i += 1) {
+    const ch = rawSlice[i];
+    if (!inString) {
+      if (ch === '"') inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === '"') {
+      inString = false;
+      out += ch;
+      continue;
+    }
+    if (ch === "\\") {
+      const next = rawSlice[i + 1] || "";
+      if (next === "\\" || next === '"' || next === "/") {
+        out += ch + next;
+        i += 1;
+        continue;
+      }
+      if (next === "u" && /^[0-9a-fA-F]{4}$/.test(rawSlice.slice(i + 2, i + 6))) {
+        out += rawSlice.slice(i, i + 6);
+        i += 5;
+        continue;
+      }
+      if ("bfnrt".includes(next)) {
+        const rest = rawSlice.slice(i + 1, i + 24);
+        if (LATEX_CMD_AFTER_JSON_ESCAPE_RE.test(rest)) {
+          out += "\\\\";
+          continue;
+        }
+        out += ch + next;
+        i += 1;
+        continue;
+      }
+      out += "\\\\";
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+function hasCorruptedLatexControl(value) {
+  if (typeof value === "string") {
+    return (
+      /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(value) ||
+      /\t(?:ext|imes|heta|au|op|ilde|anh|riangle|hin|quad|o(?![a-zA-Z0-9]))/.test(value) ||
+      /\n(?:abla|eq|exists|u\b|orm)/.test(value)
+    );
+  }
+  if (Array.isArray(value)) return value.some(hasCorruptedLatexControl);
+  if (value && typeof value === "object") {
+    return Object.values(value).some(hasCorruptedLatexControl);
+  }
+  return false;
+}
+
+export function parseDistilledJson(rawText) {
   const text = String(rawText || "")
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/i, "")
@@ -115,10 +179,16 @@ function parseDistilledJson(rawText) {
   if (start === -1 || end === -1 || end <= start) {
     throw new Error("未找到 JSON 对象");
   }
-  const sanitized = text
-    .slice(start, end + 1)
-    .replace(/\\(?!["\\/bfnrt]|u[0-9a-fA-F]{4})/g, "\\\\");
-  return JSON.parse(sanitized);
+  const rawSlice = text.slice(start, end + 1);
+  try {
+    const direct = JSON.parse(rawSlice);
+    if (!hasCorruptedLatexControl(direct)) {
+      return direct;
+    }
+  } catch {
+    // fallback to LaTeX backslash repair
+  }
+  return JSON.parse(fixLatexBackslashesInJsonSlice(rawSlice));
 }
 
 async function distillQA({ lesson, question, answer, quote }) {
@@ -140,7 +210,7 @@ async function distillQA({ lesson, question, answer, quote }) {
           content: `你是严谨的 AI 教材主编。学习者在学习《${lesson.title}》时通过问答弄懂了一个疑点，现在要把这段问答提炼成一段永久嵌入课程正文的「补充讲义模块」。
 要求：
 1. 去除对话寒暄口吻（如“你问得很好”、“简单来说”），改写为像正式优秀教材一样清晰、精炼、逻辑严密的补充章节。
-2. 保留关键公式、代码片段或直观类比，使用 Markdown 排版（内部可使用加粗、列表、代码块，不要重复输出一级/二级总标题）。
+2. 保留关键公式（使用标准 \`$...$\` / \`$$...$$\` LaTeX，JSON 字符串内所有反斜杠须双写为 \`\\\\\`）、代码片段或直观类比，使用 Markdown 排版（内部可使用加粗、列表、代码块，不要重复输出一级/二级总标题）。
 3. 提炼一句 45 字以内的核心要点（keyPoint），以及一张用于间隔复习的抽认卡（card.front 为自测提问，card.back 为 80 字以内的核心答案）。
 4. 严格只输出合法 JSON 对象，格式如下：
 {"title":"补充知识点标题（10-26字）","markdown":"提炼后的教材级 Markdown 正文","keyPoint":"一句话核心要点","card":{"front":"复习自测问题","back":"简明标准答案"}}`,

@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import rehypeKatex from "rehype-katex";
+import "katex/dist/katex.min.css";
 import { Check, Copy, Loader2, Pencil, Play, RotateCcw, Terminal, X } from "lucide-react";
 import { api } from "../api.js";
 
@@ -14,44 +17,59 @@ function flattenText(node) {
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 const PUNCT_CHAR = /[\p{P}\p{S}]/u;
 
-function formatInlineMath(line) {
-  return line
+const REMARK_PLUGINS = [remarkGfm, remarkMath];
+const REHYPE_PLUGINS = [[rehypeKatex, { strict: false, throwOnError: false }]];
+
+function mapOutsideInlineCode(text, transform) {
+  return text
     .split(/(`[^`\n]+`)/g)
-    .map((part, index) => {
-      if (index % 2 === 1) return part;
-      return part.replace(/\$([A-Za-z0-9_+\-*/=^().,\s\\{}<>|]+)\$/g, (_, expr) => {
-        const trimmed = expr.trim();
-        // Skip currency patterns such as "$10 and $20"
-        if (/^\d/.test(trimmed) && !/[\\^_=]/.test(trimmed)) return `$${expr}$`;
-        const pretty = trimmed
-          .replace(/\\times\b/g, "×")
-          .replace(/\\cdot\b/g, "·")
-          .replace(/\\approx\b/g, "≈")
-          .replace(/\\le(?:q)?\b/g, "≤")
-          .replace(/\\ge(?:q)?\b/g, "≥")
-          .replace(/\\neq\b/g, "≠")
-          .replace(/\\in\b/g, "∈")
-          .replace(/\\sum\b/g, "∑")
-          .replace(/\\prod\b/g, "∏")
-          .replace(/\\sqrt\{([^}]+)\}/g, "√($1)")
-          .replace(/\\alpha\b/g, "α")
-          .replace(/\\beta\b/g, "β")
-          .replace(/\\gamma\b/g, "γ")
-          .replace(/\\delta\b/g, "δ")
-          .replace(/\\theta\b/g, "θ")
-          .replace(/\\lambda\b/g, "λ")
-          .replace(/\\tau\b/g, "τ")
-          .replace(/\\sigma\b/g, "σ")
-          .replace(/\\sim\b/g, "~")
-          .replace(/\\to\b/g, "→")
-          .replace(/\\%/g, "%");
-        return `\`${pretty}\``;
-      });
-    })
+    .map((part, index) => (index % 2 === 1 ? part : transform(part)))
     .join("");
 }
 
-function fixBoldFlankingOnLine(line) {
+function convertLatexDelimiters(text) {
+  return text
+    .replace(/(?<!\\)\\\[([\s\S]*?)(?<!\\)\\\]/g, (_, expr) => {
+      const inner = expr.trim();
+      return inner ? `\n\n$$\n${inner}\n$$\n\n` : "\\[\\]";
+    })
+    .replace(/(?<!\\)\\\(([\s\S]*?)(?<!\\)\\\)/g, (_, expr) => {
+      const inner = expr.replace(/\r?\n/g, " ").trim();
+      return inner ? `$${inner}$` : "\\(\\)";
+    });
+}
+
+function looksLikeInlineNumericMath(inner) {
+  if (!inner) return false;
+  const trimmed = inner.trim();
+  if (!trimmed) return false;
+  if (/[\\^_=<>|{}]/.test(trimmed)) return true;
+  if (/[+\-*/]\s*$/.test(trimmed)) return false;
+  return /^[0-9.,+\-*/()\s]+$/.test(trimmed);
+}
+
+function findNextUnescapedDollar(line, fromIndex) {
+  let i = fromIndex;
+  let inCode = false;
+  while (i < line.length) {
+    if (line[i] === "`") {
+      inCode = !inCode;
+      i += 1;
+      continue;
+    }
+    if (!inCode && line[i] === "$" && line[i - 1] !== "\\") {
+      if (line[i + 1] === "$") {
+        i += 2;
+        continue;
+      }
+      return i;
+    }
+    i += 1;
+  }
+  return -1;
+}
+
+function protectCurrencyOnLine(line) {
   let out = "";
   let i = 0;
   let inCode = false;
@@ -61,7 +79,135 @@ function fixBoldFlankingOnLine(line) {
       out += line[i++];
       continue;
     }
-    if (!inCode && line[i] === "*" && line[i + 1] === "*" && line[i + 2] !== "*") {
+    if (!inCode && line[i] === "$" && line[i - 1] !== "\\") {
+      if (line[i + 1] === "$") {
+        const close = line.indexOf("$$", i + 2);
+        if (close !== -1) {
+          out += line.slice(i, close + 2);
+          i = close + 2;
+          continue;
+        }
+        out += "$$";
+        i += 2;
+        continue;
+      }
+      const nextCh = line[i + 1] || "";
+      if (/\d/.test(nextCh)) {
+        const closeIdx = findNextUnescapedDollar(line, i + 1);
+        const inner = closeIdx !== -1 ? line.slice(i + 1, closeIdx) : "";
+        if (closeIdx !== -1 && looksLikeInlineNumericMath(inner)) {
+          out += line.slice(i, closeIdx + 1);
+          i = closeIdx + 1;
+          continue;
+        }
+        out += "\\$";
+        i += 1;
+        continue;
+      }
+      const closeIdx = findNextUnescapedDollar(line, i + 1);
+      if (closeIdx !== -1) {
+        out += line.slice(i, closeIdx + 1);
+        i = closeIdx + 1;
+        continue;
+      }
+    }
+    out += line[i++];
+  }
+  return out;
+}
+
+function normalizeMathSegment(segment) {
+  const withDollars = mapOutsideInlineCode(segment, convertLatexDelimiters);
+  const lines = withDollars.split(/\r?\n/);
+  const normalizedLines = [];
+  let inDisplayBlock = false;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+
+    if (inDisplayBlock) {
+      if (trimmed === "$$") {
+        normalizedLines.push("$$");
+        inDisplayBlock = false;
+        continue;
+      }
+      const closeIdx = line.indexOf("$$");
+      if (closeIdx !== -1) {
+        const before = line.slice(0, closeIdx).trimEnd();
+        const after = line.slice(closeIdx + 2).trimStart();
+        if (before) normalizedLines.push(before);
+        normalizedLines.push("$$");
+        inDisplayBlock = false;
+        if (after) normalizedLines.push(protectCurrencyOnLine(after));
+        continue;
+      }
+      normalizedLines.push(line);
+      continue;
+    }
+
+    // Standalone single-line display block: $$...$$
+    if (trimmed.startsWith("$$") && trimmed.endsWith("$$") && trimmed.length > 4) {
+      const inner = trimmed.slice(2, -2);
+      if (!inner.includes("$$")) {
+        const leading = line.slice(0, line.indexOf("$$"));
+        const indent = /^\s*$/.test(leading) ? leading : "";
+        normalizedLines.push(`${indent}$$`);
+        normalizedLines.push(`${indent}${inner.trim()}`);
+        normalizedLines.push(`${indent}$$`);
+        continue;
+      }
+    }
+
+    // Exact opener line: $$
+    if (trimmed === "$$") {
+      normalizedLines.push(line);
+      inDisplayBlock = true;
+      continue;
+    }
+
+    // Opener line with trailing expression and no closing $$ on the same line
+    if (trimmed.startsWith("$$") && trimmed.indexOf("$$", 2) === -1) {
+      const leading = line.slice(0, line.indexOf("$$"));
+      const indent = /^\s*$/.test(leading) ? leading : "";
+      const rest = trimmed.slice(2).trim();
+      normalizedLines.push(`${indent}$$`);
+      if (rest) normalizedLines.push(`${indent}${rest}`);
+      inDisplayBlock = true;
+      continue;
+    }
+
+    normalizedLines.push(protectCurrencyOnLine(line));
+  }
+
+  return normalizedLines.join("\n");
+}
+
+function fixBoldFlankingOnLine(line) {
+  let out = "";
+  let i = 0;
+  let inCode = false;
+  let inMath = 0; // 0 = none, 1 = $, 2 = $$
+  while (i < line.length) {
+    if (line[i] === "`") {
+      if (inMath === 0) inCode = !inCode;
+      out += line[i++];
+      continue;
+    }
+    if (!inCode && line[i] === "$" && line[i - 1] !== "\\") {
+      if (line[i + 1] === "$") {
+        if (inMath === 0) inMath = 2;
+        else if (inMath === 2) inMath = 0;
+        out += "$$";
+        i += 2;
+        continue;
+      }
+      if (inMath === 0) inMath = 1;
+      else if (inMath === 1) inMath = 0;
+      out += "$";
+      i += 1;
+      continue;
+    }
+    if (!inCode && inMath === 0 && line[i] === "*" && line[i + 1] === "*" && line[i + 2] !== "*") {
       const prevRaw = i > 0 ? line[i - 1] : "";
       if (prevRaw === "*" || prevRaw === "\\") {
         out += line[i++];
@@ -69,11 +215,23 @@ function fixBoldFlankingOnLine(line) {
       }
       let j = i + 2;
       let innerCode = false;
+      let innerMath = 0;
       let closeIdx = -1;
       while (j < line.length - 1) {
-        if (line[j] === "`") innerCode = !innerCode;
+        if (line[j] === "`" && innerMath === 0) innerCode = !innerCode;
+        else if (!innerCode && line[j] === "$" && line[j - 1] !== "\\") {
+          if (line[j + 1] === "$") {
+            if (innerMath === 0) innerMath = 2;
+            else if (innerMath === 2) innerMath = 0;
+            j += 2;
+            continue;
+          }
+          if (innerMath === 0) innerMath = 1;
+          else if (innerMath === 1) innerMath = 0;
+        }
         if (
           !innerCode &&
+          innerMath === 0 &&
           line[j] === "*" &&
           line[j + 1] === "*" &&
           line[j + 2] !== "*" &&
@@ -113,16 +271,27 @@ function fixBoldFlankingOnLine(line) {
   return out;
 }
 
+function fixBoldOutsideDisplayMath(segment) {
+  const lines = segment.split("\n");
+  let inDisplay = false;
+  return lines
+    .map((line) => {
+      if (line.trim() === "$$") {
+        inDisplay = !inDisplay;
+        return line;
+      }
+      return inDisplay ? line : fixBoldFlankingOnLine(line);
+    })
+    .join("\n");
+}
+
 export function normalizeMarkdown(markdown) {
   if (!markdown) return "";
   return String(markdown)
     .split(/(```[\s\S]*?```|~~~[\s\S]*?~~~)/g)
     .map((segment, index) => {
       if (index % 2 === 1) return segment;
-      return segment
-        .split(/\r?\n/)
-        .map((line) => fixBoldFlankingOnLine(formatInlineMath(line)))
-        .join("\n");
+      return fixBoldOutsideDisplayMath(normalizeMathSegment(segment));
     })
     .join("");
 }
@@ -344,11 +513,34 @@ function CodeBlock({ children, ...props }) {
   );
 }
 
+export function InlineMarkdown({ children, className = "" }) {
+  if (children === null || children === undefined || children === "") return null;
+  return (
+    <span className={`inline-md ${className}`.trim()}>
+      <ReactMarkdown
+        remarkPlugins={REMARK_PLUGINS}
+        rehypePlugins={REHYPE_PLUGINS}
+        components={{
+          p: ({ children: pChildren }) => <>{pChildren}</>,
+          a: ({ href, children: linkChildren }) => (
+            <a href={href} target="_blank" rel="noreferrer noopener">
+              {linkChildren}
+            </a>
+          ),
+        }}
+      >
+        {normalizeMarkdown(children)}
+      </ReactMarkdown>
+    </span>
+  );
+}
+
 export default function Markdown({ children, className = "" }) {
   return (
     <div className={`markdown ${className}`}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={REMARK_PLUGINS}
+        rehypePlugins={REHYPE_PLUGINS}
         components={{
           a: ({ href, children: linkChildren }) => (
             <a href={href} target="_blank" rel="noreferrer noopener">

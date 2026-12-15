@@ -1,6 +1,6 @@
 {
   "name": "ai-learning-hub",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "private": true,
   "type": "module",
   "description": "AI 学习与前沿追踪工具：分层课程、间隔复习、X/AI 资讯、学习提醒",
@@ -19,12 +19,15 @@
   "dependencies": {
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
+    "katex": "^0.19.1",
     "lucide-react": "^1.91.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
     "react-router-dom": "^7.18.7",
+    "rehype-katex": "^7.0.1",
     "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
     "rss-parser": "^3.13.0",
     "web-push": "^4.0.0"
   },
