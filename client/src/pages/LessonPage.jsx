@@ -16,10 +16,8 @@ import {
   Lock,
   MessageSquarePlus,
   MessageSquareText,
-  NotebookPen,
   PanelRightOpen,
   RotateCcw,
-  Save,
   Target,
   Trophy,
   X,
@@ -29,6 +27,7 @@ import { useApp } from "../store.jsx";
 import Markdown, { InlineMarkdown } from "../components/Markdown.jsx";
 import ConceptVisual from "../components/ConceptVisual.jsx";
 import LessonTutor, { LessonSupplements } from "../components/LessonTutor.jsx";
+import LessonNotes, { LessonNotesRailCard } from "../components/LessonNotes.jsx";
 
 const TUTOR_LAYOUT_KEY = "ai-hub-tutor-layout";
 
@@ -223,6 +222,10 @@ export default function LessonPage() {
   const [noteDirty, setNoteDirty] = useState(false);
   const [noteSaving, setNoteSaving] = useState(false);
   const [noteSavedAt, setNoteSavedAt] = useState(null);
+  const [noteEditing, setNoteEditing] = useState(false);
+  const [noteWideOpen, setNoteWideOpen] = useState(false);
+  const [noteOpenClipOnEdit, setNoteOpenClipOnEdit] = useState(false);
+  const [supplementTrigger, setSupplementTrigger] = useState({ mode: "web", seq: 0 });
   const [readProgress, setReadProgress] = useState(0);
   const [tutorMessages, setTutorMessages] = useState([]);
   const [supplements, setSupplements] = useState([]);
@@ -236,6 +239,7 @@ export default function LessonPage() {
   const [inlineTutorInView, setInlineTutorInView] = useState(false);
   const [selectionFloating, setSelectionFloating] = useState(null);
   const noteRef = useRef("");
+  const activeLessonIdRef = useRef(id);
   const articleRef = useRef(null);
   const inlineTutorAnchorRef = useRef(null);
 
@@ -273,9 +277,18 @@ export default function LessonPage() {
 
   useEffect(() => {
     let alive = true;
+    activeLessonIdRef.current = id;
     setLoading(true);
     setError("");
     setPayload(null);
+    setNote("");
+    noteRef.current = "";
+    setNoteDirty(false);
+    setNoteSaving(false);
+    setNoteSavedAt(null);
+    setNoteEditing(false);
+    setNoteWideOpen(false);
+    setNoteOpenClipOnEdit(false);
     setCompleteResult(null);
     setQuizDone(false);
     setQuizScore(null);
@@ -420,24 +433,80 @@ export default function LessonPage() {
     setQuizDone(true);
   }
 
-  async function saveNote(value = note) {
-    if (!payload) return;
-    setNoteSaving(true);
+  async function saveNote(value = note, { silent = false, targetLessonId } = {}) {
+    const lessonId = targetLessonId || payload?.lesson?.id;
+    if (!lessonId) return;
+    if (activeLessonIdRef.current === lessonId) {
+      setNoteSaving(true);
+    }
     try {
-      await api(`/api/lessons/${payload.lesson.id}/notes`, {
+      await api(`/api/lessons/${lessonId}/notes`, {
         method: "PUT",
         body: { text: value },
       });
-      noteRef.current = value;
-      setNoteDirty(false);
-      setNoteSavedAt(new Date());
-      notify("笔记已保存");
+      if (activeLessonIdRef.current === lessonId) {
+        noteRef.current = value;
+        setNoteDirty(false);
+        setNoteSavedAt(new Date());
+      }
+      if (!silent) notify("笔记已保存");
     } catch (requestError) {
-      notify(requestError.message, "error");
+      if (!silent || activeLessonIdRef.current === lessonId) {
+        notify(requestError.message, "error");
+      }
     } finally {
-      setNoteSaving(false);
+      if (activeLessonIdRef.current === lessonId) {
+        setNoteSaving(false);
+      }
     }
   }
+
+  function handleNoteChange(nextText) {
+    setNote(nextText);
+    setNoteDirty(nextText !== noteRef.current);
+  }
+
+  function handleNoteEditingChange(nextEditing, options = {}) {
+    setNoteOpenClipOnEdit(Boolean(options.clip));
+    setNoteEditing(nextEditing);
+  }
+
+  function openNotesFromRail() {
+    if (window.innerWidth >= 1024) {
+      setNoteWideOpen(true);
+    } else {
+      setNoteEditing(true);
+      window.requestAnimationFrame(() => {
+        document.getElementById("lesson-notes")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
+  }
+
+  function triggerWebSupplement() {
+    setSupplementTrigger((prev) => ({ mode: "web", seq: prev.seq + 1 }));
+  }
+
+  useEffect(() => {
+    if (!payload || !noteDirty) return undefined;
+    const lessonId = payload.lesson.id;
+    const valueToSave = note;
+    const timer = window.setTimeout(() => {
+      if (activeLessonIdRef.current === lessonId) {
+        saveNote(valueToSave, { silent: true, targetLessonId: lessonId });
+      }
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [note, noteDirty, payload]);
+
+  useEffect(() => {
+    if (!noteDirty) return undefined;
+    function onBeforeUnload(event) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [noteDirty]);
 
   async function complete() {
     if (!payload) return;
@@ -593,7 +662,25 @@ export default function LessonPage() {
           <LessonSupplements
             lessonId={lesson.id}
             supplements={supplements}
+            externalTrigger={supplementTrigger}
             onChange={handleSupplementsChange}
+            notify={notify}
+          />
+
+          <LessonNotes
+            lessonTitle={lesson.title}
+            note={note}
+            dirty={noteDirty}
+            saving={noteSaving}
+            savedAt={noteSavedAt}
+            editing={noteEditing}
+            wideOpen={noteWideOpen}
+            openClipOnEdit={noteOpenClipOnEdit}
+            onNoteChange={handleNoteChange}
+            onSave={saveNote}
+            onEditingChange={handleNoteEditingChange}
+            onWideOpenChange={setNoteWideOpen}
+            onConsumeClipIntent={() => setNoteOpenClipOnEdit(false)}
             notify={notify}
           />
 
@@ -815,44 +902,14 @@ export default function LessonPage() {
               </ul>
             </section>
 
-            <section className="card rail-card notes-card">
-              <div className="note-head">
-                <div>
-                  <p className="eyebrow">读书札记</p>
-                  <h3>
-                    <NotebookPen size={16} /> 我的笔记
-                  </h3>
-                </div>
-                {noteSaving ? <Loader2 size={15} className="spin" /> : null}
-              </div>
-              <textarea
-                value={note}
-                onChange={(event) => {
-                  setNote(event.target.value);
-                  setNoteDirty(event.target.value !== noteRef.current);
-                }}
-                placeholder="用自己的话记一句总结，或记下待实践的想法…"
-                rows={5}
-                maxLength={20000}
-              />
-              <div className="note-foot">
-                <small>
-                  {noteDirty
-                    ? "有未保存的修改"
-                    : noteSavedAt
-                      ? `已保存 ${noteSavedAt.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`
-                      : "支持 Markdown"}
-                </small>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => saveNote()}
-                  disabled={noteSaving || !noteDirty}
-                >
-                  <Save size={14} /> 保存
-                </button>
-              </div>
-            </section>
+            <LessonNotesRailCard
+              note={note}
+              dirty={noteDirty}
+              saving={noteSaving}
+              savedAt={noteSavedAt}
+              onEditNote={openNotesFromRail}
+              onClipSupplement={triggerWebSupplement}
+            />
 
             <section className="card rail-card stage-mini-card">
               <div className="rail-stage-head">

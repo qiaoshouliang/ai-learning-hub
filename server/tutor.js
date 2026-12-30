@@ -7,6 +7,31 @@ function makeId(prefix = "m") {
   return `${prefix}_${Date.now().toString(36)}_${crypto.randomBytes(3).toString("hex")}`;
 }
 
+function sanitizeSourceUrl(raw) {
+  const value = String(raw || "").trim().slice(0, 1000);
+  if (!value) return "";
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.toString();
+    }
+  } catch {
+    // ignore invalid source URL
+  }
+  return "";
+}
+
+function stripMarkdownForCard(md) {
+  return String(md || "")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/[#>*_`~|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 220);
+}
+
 export function getLessonTutorData(lessonId) {
   const state = getState();
   return {
@@ -295,7 +320,17 @@ async function distillQA({ lesson, question, answer, quote }) {
 
 export async function createLessonSupplement(
   lessonId,
-  { messageId, title, markdown, keyPoint = "", quote = "" } = {},
+  {
+    messageId,
+    title,
+    markdown,
+    keyPoint = "",
+    quote = "",
+    sourceUrl = "",
+    sourceTitle = "",
+    kind = "",
+    createCard,
+  } = {},
 ) {
   const lesson = lessonById.get(lessonId);
   if (!lesson) throw new Error("课程不存在");
@@ -303,6 +338,10 @@ export async function createLessonSupplement(
   const state = getState();
   const chatList = state.tutorChats?.[lessonId] || [];
   const existingList = state.supplements?.[lessonId] || [];
+
+  const cleanSourceUrl = sanitizeSourceUrl(sourceUrl);
+  const cleanSourceTitle = String(sourceTitle || "").trim().slice(0, 140);
+  const resolvedKind = messageId ? "tutor" : kind === "web" || cleanSourceUrl ? "web" : "manual";
 
   let distilled;
   let linkedMsg = null;
@@ -329,30 +368,38 @@ export async function createLessonSupplement(
     distilled.quote = usedQuote;
     distilled.question = question;
   } else {
-    const cleanTitle = String(title || "").trim().slice(0, 60);
-    const cleanMd = String(markdown || "").trim().slice(0, 6000);
+    const cleanTitle = String(title || "").trim().slice(0, 120);
+    const cleanMd = String(markdown || "").trim().slice(0, 50_000);
     if (!cleanTitle || !cleanMd) throw new Error("请填写补充标题与内容");
+    const shouldCreateCard =
+      typeof createCard === "boolean" ? createCard : resolvedKind === "manual";
+    const backText = stripMarkdownForCard(cleanMd) || cleanTitle;
     distilled = {
       title: cleanTitle,
       markdown: cleanMd,
-      keyPoint: String(keyPoint || "").trim().slice(0, 120),
+      keyPoint: String(keyPoint || "").trim().slice(0, 160),
       quote: String(quote || "").trim().slice(0, 600),
       question: "",
-      card: {
-        front: `${lesson.title}：${cleanTitle}`,
-        back: cleanMd.replace(/[#*`>\n]+/g, " ").trim().slice(0, 220),
-      },
+      card: shouldCreateCard
+        ? {
+            front: `${lesson.title}：${cleanTitle}`,
+            back: backText,
+          }
+        : null,
     };
   }
 
   const nowIso = new Date().toISOString();
   const supplement = {
     id: makeId("sup"),
+    kind: resolvedKind,
     title: distilled.title,
     question: distilled.question || "",
     quote: distilled.quote || "",
     markdown: distilled.markdown,
     keyPoint: distilled.keyPoint || "",
+    sourceUrl: messageId ? "" : cleanSourceUrl,
+    sourceTitle: messageId ? "" : cleanSourceTitle,
     card: distilled.card,
     sourceMessageId: messageId || null,
     createdAt: nowIso,
@@ -397,7 +444,11 @@ export async function createLessonSupplement(
   };
 }
 
-export function updateLessonSupplement(lessonId, supplementId, { title, markdown, keyPoint } = {}) {
+export function updateLessonSupplement(
+  lessonId,
+  supplementId,
+  { title, markdown, keyPoint, sourceUrl, sourceTitle } = {},
+) {
   const lesson = lessonById.get(lessonId);
   if (!lesson) throw new Error("课程不存在");
   let updated = null;
@@ -405,9 +456,11 @@ export function updateLessonSupplement(lessonId, supplementId, { title, markdown
     const list = current.supplements?.[lessonId] || [];
     const target = list.find((item) => item.id === supplementId);
     if (!target) throw new Error("补充内容不存在");
-    if (typeof title === "string" && title.trim()) target.title = title.trim().slice(0, 60);
-    if (typeof markdown === "string" && markdown.trim()) target.markdown = markdown.trim().slice(0, 6000);
-    if (typeof keyPoint === "string") target.keyPoint = keyPoint.trim().slice(0, 120);
+    if (typeof title === "string" && title.trim()) target.title = title.trim().slice(0, 120);
+    if (typeof markdown === "string" && markdown.trim()) target.markdown = markdown.trim().slice(0, 50_000);
+    if (typeof keyPoint === "string") target.keyPoint = keyPoint.trim().slice(0, 160);
+    if (typeof sourceUrl === "string") target.sourceUrl = sanitizeSourceUrl(sourceUrl);
+    if (typeof sourceTitle === "string") target.sourceTitle = sourceTitle.trim().slice(0, 140);
     target.updatedAt = new Date().toISOString();
     updated = target;
   });

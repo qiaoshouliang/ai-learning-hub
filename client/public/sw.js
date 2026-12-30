@@ -1,4 +1,4 @@
-const SHELL_CACHE = "ai-learning-hub-v5";
+const SHELL_CACHE = "ai-learning-hub-v6";
 const API_CACHE = "ai-learning-api-v2";
 const VALID_CACHES = new Set([SHELL_CACHE, API_CACHE]);
 const SHELL = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];

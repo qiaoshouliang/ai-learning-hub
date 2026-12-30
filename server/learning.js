@@ -104,6 +104,7 @@ export function buildPath(state) {
           quizCount: lesson.quiz?.length || 0,
           cardCount: lesson.cards?.length || 0,
           supplementCount: (state.supplements?.[lesson.id] || []).length,
+          hasNotes: Boolean(state.notes?.[lesson.id]?.text?.trim()),
           dueCount: reviewStats.due,
           learned: reviewStats.total > 0,
         };

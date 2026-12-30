@@ -4,6 +4,8 @@ import {
   Check,
   Columns2,
   CornerDownLeft,
+  ExternalLink,
+  Globe,
   Loader2,
   Maximize2,
   MessageSquareText,
@@ -16,6 +18,7 @@ import {
 } from "lucide-react";
 import { api } from "../api.js";
 import Markdown from "./Markdown.jsx";
+import RichNoteEditor from "./RichNoteEditor.jsx";
 
 const QUICK_PROMPTS = [
   {
@@ -32,31 +35,91 @@ const QUICK_PROMPTS = [
   },
 ];
 
+function formatSourceLabel(url, title) {
+  if (title) return title;
+  try {
+    return new URL(url).hostname.replace(/^www\./i, "");
+  } catch {
+    return url;
+  }
+}
+
+function supplementKindMeta(item) {
+  const kind = item?.kind || (item?.sourceMessageId ? "tutor" : item?.sourceUrl ? "web" : "manual");
+  if (kind === "tutor") return { label: "问答提炼", className: "tutor" };
+  if (kind === "web") return { label: "网页摘录", className: "web" };
+  return { label: "手写补充", className: "manual" };
+}
+
 export function LessonSupplements({
   lessonId,
   supplements = [],
+  externalTrigger = null,
   onChange,
   notify,
 }) {
   const [editingId, setEditingId] = useState(null);
-  const [addingManual, setAddingManual] = useState(false);
+  const [addingMode, setAddingMode] = useState(null); // null | "manual" | "web"
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ title: "", markdown: "", keyPoint: "" });
+  const [form, setForm] = useState({
+    title: "",
+    markdown: "",
+    keyPoint: "",
+    sourceUrl: "",
+    sourceTitle: "",
+    kind: "manual",
+    createCard: true,
+  });
+  const lastTriggerSeqRef = useRef(0);
 
   function startEdit(item) {
-    setAddingManual(false);
+    setAddingMode(null);
     setEditingId(item.id);
     setForm({
       title: item.title || "",
       markdown: item.markdown || "",
       keyPoint: item.keyPoint || "",
+      sourceUrl: item.sourceUrl || "",
+      sourceTitle: item.sourceTitle || "",
+      kind: item.kind || (item.sourceMessageId ? "tutor" : item.sourceUrl ? "web" : "manual"),
+      createCard: Boolean(item.card),
     });
   }
 
-  function startManualAdd() {
+  function startAdd(mode = "manual") {
     setEditingId(null);
-    setForm({ title: "", markdown: "", keyPoint: "" });
-    setAddingManual(true);
+    setForm({
+      title: "",
+      markdown: "",
+      keyPoint: "",
+      sourceUrl: "",
+      sourceTitle: "",
+      kind: mode === "web" ? "web" : "manual",
+      createCard: mode !== "web",
+    });
+    setAddingMode(mode);
+  }
+
+  useEffect(() => {
+    if (!externalTrigger?.seq || externalTrigger.seq === lastTriggerSeqRef.current) return;
+    lastTriggerSeqRef.current = externalTrigger.seq;
+    startAdd(externalTrigger.mode === "web" ? "web" : "manual");
+    window.requestAnimationFrame(() => {
+      document
+        .getElementById("lesson-supplements")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }, [externalTrigger]);
+
+  function handleClipMeta(meta) {
+    if (!meta) return;
+    setForm((prev) => ({
+      ...prev,
+      title: prev.title.trim() ? prev.title : (meta.title || "").slice(0, 120),
+      sourceUrl: prev.sourceUrl.trim() ? prev.sourceUrl : meta.sourceUrl || "",
+      sourceTitle: prev.sourceTitle.trim() ? prev.sourceTitle : (meta.sourceTitle || meta.siteName || "").slice(0, 140),
+      kind: "web",
+    }));
   }
 
   async function saveEdit(event) {
@@ -67,18 +130,36 @@ export function LessonSupplements({
     }
     setSaving(true);
     try {
-      if (addingManual) {
+      if (addingMode) {
         const result = await api(`/api/lessons/${lessonId}/supplements`, {
           method: "POST",
-          body: form,
+          body: {
+            title: form.title,
+            markdown: form.markdown,
+            keyPoint: form.keyPoint,
+            sourceUrl: form.sourceUrl,
+            sourceTitle: form.sourceTitle,
+            kind: form.kind,
+            createCard: form.createCard,
+          },
         });
         onChange(result.supplements, result.messages);
-        setAddingManual(false);
-        notify("已补充到本课讲义，并同步生成复习记忆卡");
+        setAddingMode(null);
+        notify(
+          result.reviewCardAdded
+            ? "已补充到本课讲义，并同步生成复习记忆卡"
+            : "已补充到本课讲义",
+        );
       } else {
         const result = await api(`/api/lessons/${lessonId}/supplements/${editingId}`, {
           method: "PUT",
-          body: form,
+          body: {
+            title: form.title,
+            markdown: form.markdown,
+            keyPoint: form.keyPoint,
+            sourceUrl: form.sourceUrl,
+            sourceTitle: form.sourceTitle,
+          },
         });
         onChange(result.supplements);
         setEditingId(null);
@@ -104,13 +185,18 @@ export function LessonSupplements({
     }
   }
 
-  if (!supplements.length && !addingManual) {
+  if (!supplements.length && !addingMode) {
     return (
-      <div className="supplement-empty-bar">
-        <span>教材批注区 · 随堂答疑提炼的知识与你手动撰写的拓展笔记会直接编入本课讲义。</span>
-        <button type="button" className="text-link" onClick={startManualAdd}>
-          <Plus size={13} /> 手动添一条补充讲义
-        </button>
+      <div className="supplement-empty-bar" id="lesson-supplements">
+        <span>教材批注区 · 随堂答疑提炼、网页摘录与手动拓展会直接编入本课讲义。</span>
+        <div className="supplement-empty-actions">
+          <button type="button" className="text-link" onClick={() => startAdd("web")}>
+            <Globe size={13} /> 从网页剪藏 / 粘贴
+          </button>
+          <button type="button" className="text-link" onClick={() => startAdd("manual")}>
+            <Plus size={13} /> 手动添一条
+          </button>
+        </div>
       </div>
     );
   }
@@ -122,120 +208,200 @@ export function LessonSupplements({
           <p className="eyebrow">教材批注与拓展</p>
           <h2>个人补充讲义（{supplements.length}）</h2>
         </div>
-        {!addingManual ? (
-          <button type="button" className="btn btn-secondary btn-sm" onClick={startManualAdd}>
-            <Plus size={14} /> 手动补充
-          </button>
+        {!addingMode ? (
+          <div className="supplements-head-actions">
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => startAdd("web")}>
+              <Globe size={14} /> 从网页剪藏 / 粘贴
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => startAdd("manual")}>
+              <Plus size={14} /> 手动补充
+            </button>
+          </div>
         ) : null}
       </div>
 
-      {addingManual ? (
+      {addingMode ? (
         <form className="supplement-editor" onSubmit={saveEdit}>
+          <div className="supplement-editor-head">
+            <span className={`supplement-kind-pill ${addingMode === "web" ? "web" : "manual"}`}>
+              {addingMode === "web" ? "网页摘录 · 自动转存图片" : "手写补充讲义"}
+            </span>
+          </div>
           <input
             className="text-input"
             value={form.title}
             onChange={(event) => setForm({ ...form, title: event.target.value })}
-            placeholder="补充知识点标题（如：为什么需要缩放点积 √d_k）"
-            maxLength={60}
-            autoFocus
+            placeholder="补充知识点标题（如：为什么需要缩放点积 √d_k；剪藏网页会自动填充）"
+            maxLength={120}
+            autoFocus={addingMode !== "web"}
           />
-          <textarea
-            className="text-input"
-            rows={5}
+          <div className="supplement-meta-grid">
+            <input
+              className="text-input"
+              type="url"
+              value={form.sourceUrl}
+              onChange={(event) => setForm({ ...form, sourceUrl: event.target.value })}
+              placeholder="来源链接 URL（可选，如 https://...）"
+              maxLength={1000}
+            />
+            <input
+              className="text-input"
+              value={form.sourceTitle}
+              onChange={(event) => setForm({ ...form, sourceTitle: event.target.value })}
+              placeholder="来源标题 / 站点名（可选）"
+              maxLength={140}
+            />
+          </div>
+          <RichNoteEditor
             value={form.markdown}
-            onChange={(event) => setForm({ ...form, markdown: event.target.value })}
-            placeholder="支持 Markdown 排版、公式与代码块…"
+            onChange={(markdown) => setForm((prev) => ({ ...prev, markdown }))}
+            onWebClipMeta={handleClipMeta}
+            defaultClipOpen={addingMode === "web"}
+            minRows={8}
+            maxLength={50_000}
+            expandedTitle={form.title.trim() ? `补充讲义 · ${form.title}` : "新增补充讲义"}
+            placeholder="直接从公众号、知乎、博客复制图文粘贴进来，或点击「剪藏网页」抓取链接、拖入/粘贴截图…"
+            notify={notify}
           />
           <input
             className="text-input"
             value={form.keyPoint}
             onChange={(event) => setForm({ ...form, keyPoint: event.target.value })}
             placeholder="一句话核心要点（可选，将自动加入本课「核心要点速记」）"
-            maxLength={120}
+            maxLength={160}
           />
-          <div className="supplement-editor-actions">
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAddingManual(false)}>
-              取消
-            </button>
-            <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
-              {saving ? <Loader2 size={14} className="spin" /> : <Check size={14} />}
-              写入本课讲义
-            </button>
+          <div className="supplement-editor-foot">
+            <label className="supplement-check-row">
+              <input
+                type="checkbox"
+                checked={form.createCard}
+                onChange={(event) => setForm({ ...form, createCard: event.target.checked })}
+              />
+              <span>同步生成间隔复习记忆卡</span>
+            </label>
+            <div className="supplement-editor-actions">
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAddingMode(null)}>
+                取消
+              </button>
+              <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
+                {saving ? <Loader2 size={14} className="spin" /> : <Check size={14} />}
+                写入本课讲义
+              </button>
+            </div>
           </div>
         </form>
       ) : null}
 
       <div className="supplement-list">
-        {supplements.map((item, index) => (
-          <article
-            key={item.id}
-            id={`supplement-${item.id}`}
-            className="supplement-block"
-          >
-            {editingId === item.id ? (
-              <form className="supplement-editor" onSubmit={saveEdit}>
-                <input
-                  className="text-input"
-                  value={form.title}
-                  onChange={(event) => setForm({ ...form, title: event.target.value })}
-                  maxLength={60}
-                />
-                <textarea
-                  className="text-input"
-                  rows={6}
-                  value={form.markdown}
-                  onChange={(event) => setForm({ ...form, markdown: event.target.value })}
-                />
-                <input
-                  className="text-input"
-                  value={form.keyPoint}
-                  onChange={(event) => setForm({ ...form, keyPoint: event.target.value })}
-                  placeholder="一句话核心要点"
-                  maxLength={120}
-                />
-                <div className="supplement-editor-actions">
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditingId(null)}>
-                    取消
-                  </button>
-                  <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
-                    {saving ? <Loader2 size={14} className="spin" /> : <Check size={14} />}
-                    保存修改
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <>
-                <header className="supplement-block-head">
-                  <span className="supplement-index">§ 拓展 {String(index + 1).padStart(2, "0")}</span>
-                  <h3>{item.title}</h3>
-                  <div className="supplement-actions">
-                    <button type="button" onClick={() => startEdit(item)} title="编辑这段讲义">
-                      <Pencil size={13} />
+        {supplements.map((item, index) => {
+          const kindMeta = supplementKindMeta(item);
+          return (
+            <article
+              key={item.id}
+              id={`supplement-${item.id}`}
+              className="supplement-block"
+            >
+              {editingId === item.id ? (
+                <form className="supplement-editor" onSubmit={saveEdit}>
+                  <input
+                    className="text-input"
+                    value={form.title}
+                    onChange={(event) => setForm({ ...form, title: event.target.value })}
+                    maxLength={120}
+                  />
+                  <div className="supplement-meta-grid">
+                    <input
+                      className="text-input"
+                      type="url"
+                      value={form.sourceUrl}
+                      onChange={(event) => setForm({ ...form, sourceUrl: event.target.value })}
+                      placeholder="来源链接 URL（可选）"
+                      maxLength={1000}
+                    />
+                    <input
+                      className="text-input"
+                      value={form.sourceTitle}
+                      onChange={(event) => setForm({ ...form, sourceTitle: event.target.value })}
+                      placeholder="来源标题（可选）"
+                      maxLength={140}
+                    />
+                  </div>
+                  <RichNoteEditor
+                    value={form.markdown}
+                    onChange={(markdown) => setForm((prev) => ({ ...prev, markdown }))}
+                    onWebClipMeta={handleClipMeta}
+                    minRows={8}
+                    maxLength={50_000}
+                    expandedTitle={`编辑补充讲义 · ${form.title}`}
+                    notify={notify}
+                  />
+                  <input
+                    className="text-input"
+                    value={form.keyPoint}
+                    onChange={(event) => setForm({ ...form, keyPoint: event.target.value })}
+                    placeholder="一句话核心要点"
+                    maxLength={160}
+                  />
+                  <div className="supplement-editor-actions">
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditingId(null)}>
+                      取消
                     </button>
-                    <button type="button" onClick={() => remove(item)} title="移除这段讲义">
-                      <Trash2 size={13} />
+                    <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
+                      {saving ? <Loader2 size={14} className="spin" /> : <Check size={14} />}
+                      保存修改
                     </button>
                   </div>
-                </header>
+                </form>
+              ) : (
+                <>
+                  <header className="supplement-block-head">
+                    <span className="supplement-index">§ 拓展 {String(index + 1).padStart(2, "0")}</span>
+                    <span className={`supplement-kind-pill ${kindMeta.className}`}>
+                      {kindMeta.label}
+                    </span>
+                    <h3>{item.title}</h3>
+                    <div className="supplement-actions">
+                      <button type="button" onClick={() => startEdit(item)} title="编辑这段讲义">
+                        <Pencil size={13} />
+                      </button>
+                      <button type="button" onClick={() => remove(item)} title="移除这段讲义">
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </header>
 
-                {item.quote ? (
-                  <blockquote className="supplement-quote">
-                    <span>源自教材选段：</span>「{item.quote}」
-                  </blockquote>
-                ) : null}
+                  {item.sourceUrl ? (
+                    <a
+                      href={item.sourceUrl}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="supplement-source-link"
+                    >
+                      <Globe size={12} />
+                      <span>来源：{formatSourceLabel(item.sourceUrl, item.sourceTitle)}</span>
+                      <ExternalLink size={12} />
+                    </a>
+                  ) : null}
 
-                <Markdown className="supplement-markdown">{item.markdown}</Markdown>
+                  {item.quote ? (
+                    <blockquote className="supplement-quote">
+                      <span>源自教材选段：</span>「{item.quote}」
+                    </blockquote>
+                  ) : null}
 
-                {item.card?.front ? (
-                  <footer className="supplement-card-stub">
-                    <span>记忆卡已归档</span>
-                    <strong>问：{item.card.front}</strong>
-                  </footer>
-                ) : null}
-              </>
-            )}
-          </article>
-        ))}
+                  <Markdown className="supplement-markdown">{item.markdown}</Markdown>
+
+                  {item.card?.front ? (
+                    <footer className="supplement-card-stub">
+                      <span>记忆卡已归档</span>
+                      <strong>问：{item.card.front}</strong>
+                    </footer>
+                  ) : null}
+                </>
+              )}
+            </article>
+          );
+        })}
       </div>
     </section>
   );

@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs";
 import path from "node:path";
-import { DATA_DIR, SHARED_FILE, STATE_FILE, USERS_DIR } from "./paths.js";
+import { DATA_DIR, MEDIA_DIR, SHARED_FILE, STATE_FILE, USERS_DIR } from "./paths.js";
 import { dateKey, dayOffsetKey } from "./dates.js";
 
 const DEFAULT_SETTINGS = {
@@ -517,6 +517,19 @@ export function claimLegacyUserData(targetUserId, displayName = "") {
   const cloned = normalizeUser(structuredClone(source));
   if (displayName && String(displayName).trim()) {
     cloned.profile.name = String(displayName).trim().slice(0, 24);
+  }
+  const legacyMediaDir = path.join(MEDIA_DIR, "default");
+  if (fs.existsSync(legacyMediaDir) && fs.statSync(legacyMediaDir).isDirectory()) {
+    const targetMediaDir = path.join(MEDIA_DIR, uid);
+    fs.mkdirSync(targetMediaDir, { recursive: true });
+    for (const name of fs.readdirSync(legacyMediaDir)) {
+      const srcFile = path.join(legacyMediaDir, name);
+      const dstFile = path.join(targetMediaDir, name);
+      if (fs.existsSync(dstFile)) continue;
+      if (fs.statSync(srcFile).isFile()) {
+        fs.copyFileSync(srcFile, dstFile);
+      }
+    }
   }
   userStates.set(uid, cloned);
   persistUserNow(uid);

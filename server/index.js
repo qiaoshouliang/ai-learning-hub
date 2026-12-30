@@ -45,6 +45,14 @@ import {
 import { lessonById, lessonOrder, lessons, stageSummary, stages } from "./content/index.js";
 import { skillById, skillTreePayload } from "./content/skills.js";
 import { intelPayload, saveWatchlist, applyWatchlistPreset } from "./intel.js";
+import { clipWebPage } from "./clipper.js";
+import {
+  collectReferencedMedia,
+  localizeRemoteImages,
+  resolveMediaFile,
+  restoreMediaBundle,
+  saveImageBuffer,
+} from "./media.js";
 import {
   deleteLast30DaysReport,
   listLast30DaysReports,
@@ -78,7 +86,11 @@ const HOST = process.env.HOST || "0.0.0.0";
 
 app.set("trust proxy", 1);
 app.disable("x-powered-by");
-app.use(express.json({ limit: "1mb" }));
+const defaultJsonParser = express.json({ limit: "1mb" });
+app.use((req, res, next) => {
+  if (req.path === "/api/import" || req.path === "/api/media") return next();
+  return defaultJsonParser(req, res, next);
+});
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -103,6 +115,61 @@ app.post("/api/auth/register", register);
 app.post("/api/auth/login", login);
 app.post("/api/auth/logout", logout);
 app.post("/api/auth/password", changePassword);
+
+app.post(
+  "/api/media",
+  express.raw({ type: () => true, limit: "10mb" }),
+  (req, res) => {
+    const contentType = String(req.headers["content-type"] || "").toLowerCase();
+    let buffer = req.body;
+    if (contentType.includes("application/json")) {
+      let parsed;
+      try {
+        parsed = Buffer.isBuffer(req.body)
+          ? JSON.parse(req.body.toString("utf8"))
+          : req.body;
+      } catch {
+        return res.status(400).json({ error: "无效的 JSON 图片上传请求" });
+      }
+      const dataUrl = String(parsed?.dataUrl || "");
+      const match = dataUrl.match(
+        /^data:image\/(?:png|jpeg|jpg|gif|webp|avif|bmp);base64,([A-Za-z0-9+/=\s]+)$/i,
+      );
+      if (!match) {
+        return res
+          .status(400)
+          .json({ error: "不支持的图片格式（仅支持 PNG、JPEG、GIF、WebP、AVIF、BMP，不支持 SVG）" });
+      }
+      buffer = Buffer.from(match[1].replace(/\s+/g, ""), "base64");
+    }
+    const saved = saveImageBuffer(buffer);
+    res.status(201).json({ ok: true, ...saved });
+  },
+);
+
+app.post("/api/media/localize", async (req, res) => {
+  const urls = Array.isArray(req.body?.urls) ? req.body.urls : [];
+  const pageUrl = typeof req.body?.pageUrl === "string" ? req.body.pageUrl : "";
+  const result = await localizeRemoteImages(urls, { pageUrl });
+  res.json({ ok: true, ...result });
+});
+
+app.get("/api/media/:filename", (req, res) => {
+  const media = resolveMediaFile(req.params.filename);
+  if (!media) return res.status(404).json({ error: "图片不存在" });
+  res.setHeader("Content-Type", media.mime);
+  res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.sendFile(media.filePath);
+});
+
+app.post("/api/clip", async (req, res) => {
+  const url = String(req.body?.url || "").trim();
+  if (!url) return res.status(400).json({ error: "请输入网页链接" });
+  const downloadImages = req.body?.downloadImages !== false;
+  const result = await clipWebPage(url, { downloadImages });
+  res.json({ ok: true, ...result });
+});
 
 function clientState() {
   const state = getState();
@@ -323,7 +390,7 @@ app.post("/api/lessons/:id/complete", (req, res) => {
 app.put("/api/lessons/:id/notes", (req, res) => {
   const lesson = lessonById.get(req.params.id);
   if (!lesson) return res.status(404).json({ error: "课程不存在" });
-  const text = String(req.body?.text || "").slice(0, 20000);
+  const text = String(req.body?.text || "").slice(0, 100_000);
   update((state) => {
     if (!text.trim()) delete state.notes[lesson.id];
     else state.notes[lesson.id] = { text, updatedAt: new Date().toISOString() };
@@ -460,21 +527,33 @@ app.post("/api/push/test", async (req, res) => {
 
 app.get("/api/export", (req, res) => {
   const state = exportUserState();
+  const payload = {
+    ...state,
+    _media: collectReferencedMedia(state),
+  };
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader(
     "Content-Disposition",
     `attachment; filename="ai-learning-backup-${dateKey(new Date(), state.profile.timezone)}.json"`,
   );
-  res.send(JSON.stringify(state, null, 2));
+  res.send(JSON.stringify(payload, null, 2));
 });
 
-app.post("/api/import", (req, res) => {
-  const next = req.body?.state || req.body;
-  if (!next || typeof next !== "object" || !next.profile || !next.progress) {
+app.post("/api/import", express.json({ limit: "60mb" }), (req, res) => {
+  const incoming = req.body?.state || req.body;
+  if (!incoming || typeof incoming !== "object" || !incoming.profile || !incoming.progress) {
     return res.status(400).json({ error: "备份文件格式不正确" });
   }
-  replaceState(next);
-  res.json({ ok: true });
+  const mediaBundle = incoming._media || req.body?._media;
+  let mediaRestored = 0;
+  if (mediaBundle && typeof mediaBundle === "object" && !Array.isArray(mediaBundle)) {
+    const result = restoreMediaBundle(mediaBundle);
+    mediaRestored = result.restored;
+  }
+  const cleanState = { ...incoming };
+  delete cleanState._media;
+  replaceState(cleanState);
+  res.json({ ok: true, mediaRestored });
 });
 
 app.post("/api/reset", (req, res) => {
@@ -537,7 +616,13 @@ app.use((req, res, next) => {
 app.use((error, req, res, next) => {
   console.error("[server]", error);
   if (res.headersSent) return next(error);
-  const status = error.status || (/不存在|无效|未解锁|尚未/.test(error.message || "") ? 400 : 500);
+  const status =
+    error.status ||
+    (/不存在|无效|未解锁|尚未|不支持|禁止|请输入|无法直接抓取|仅支持|超出|为空|无法解析|重定向/.test(
+      error.message || "",
+    )
+      ? 400
+      : 500);
   res.status(status).json({ error: error.message || "服务器内部错误" });
 });
 

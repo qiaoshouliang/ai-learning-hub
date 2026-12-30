@@ -94,6 +94,7 @@ function StageCard({ stage, index }) {
                       {lesson.supplementCount > 0 ? (
                         <em className="status-pill mint">+{lesson.supplementCount} 补充讲义</em>
                       ) : null}
+                      {lesson.hasNotes ? <em className="status-pill blue">有笔记</em> : null}
                       {lesson.dueCount > 0 ? <em className="status-pill amber">{lesson.dueCount} 张待复习</em> : null}
                     </span>
                     <small>{lesson.subtitle}</small>

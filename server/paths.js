@@ -12,4 +12,5 @@ export const USERS_DIR = path.join(DATA_DIR, "users");
 export const AUTH_SECRET_FILE = path.join(DATA_DIR, "auth-secret.key");
 export const SECRETS_FILE = path.join(DATA_DIR, "secrets.json");
 export const SOURCES_FILE = path.join(DATA_DIR, "sources.json");
+export const MEDIA_DIR = path.join(DATA_DIR, "media");
 export const DIST_DIR = path.join(ROOT, "dist");

@@ -31,6 +31,29 @@ export async function api(path, { method = "GET", body, headers = {}, ...rest } 
   return payload;
 }
 
+export async function uploadImage(file) {
+  const response = await fetch("/api/media", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": file?.type || "application/octet-stream",
+    },
+    body: file,
+  });
+  const contentType = response.headers.get("content-type") || "";
+  const payload = contentType.includes("application/json")
+    ? await response.json()
+    : await response.text();
+  if (!response.ok) {
+    const message =
+      (payload && typeof payload === "object" && payload.error) ||
+      (typeof payload === "string" && payload) ||
+      `图片上传失败（${response.status}）`;
+    throw new ApiError(message, response.status, payload);
+  }
+  return payload;
+}
+
 export function cls(...values) {
   return values.filter(Boolean).join(" ");
 }

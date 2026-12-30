@@ -1,12 +1,27 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
-import { Check, Copy, Loader2, Pencil, Play, RotateCcw, Terminal, X } from "lucide-react";
+import {
+  Check,
+  Copy,
+  ExternalLink,
+  ImageOff,
+  Loader2,
+  Pencil,
+  Play,
+  RotateCcw,
+  Terminal,
+  X,
+  ZoomIn,
+} from "lucide-react";
 import { api } from "../api.js";
 import { InlineConceptVisual } from "./ConceptVisual.jsx";
+
+const GENERIC_ALT_RE = /^(图片|image|img|photo|网页图片)$/i;
 
 function flattenText(node) {
   if (typeof node === "string") return node;
@@ -541,7 +556,123 @@ export function InlineMarkdown({ children, className = "" }) {
   );
 }
 
+function ImageLightbox({ image, onClose }) {
+  useEffect(() => {
+    function onKeyDown(event) {
+      if (event.key === "Escape") onClose();
+    }
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [onClose]);
+
+  const isLocal = image.src?.startsWith("/api/media/");
+
+  return createPortal(
+    <div
+      className="md-lightbox-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="查看图片"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="md-lightbox-bar">
+        <span className="md-lightbox-title">{image.caption || "图片预览"}</span>
+        <div className="md-lightbox-actions">
+          {image.src ? (
+            <a
+              href={image.src}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="md-lightbox-btn"
+              title="新窗口打开原图"
+            >
+              <ExternalLink size={15} /> {isLocal ? "原图" : "打开原图"}
+            </a>
+          ) : null}
+          <button
+            type="button"
+            className="md-lightbox-btn icon"
+            onClick={onClose}
+            aria-label="关闭预览"
+            title="关闭 (Esc)"
+          >
+            <X size={18} />
+          </button>
+        </div>
+      </div>
+      <div
+        className="md-lightbox-stage"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) onClose();
+        }}
+      >
+        <img src={image.src} alt={image.alt || "图片预览"} referrerPolicy="no-referrer" />
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function MarkdownImage({ src, alt, title, onOpenLightbox }) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  if (!src) return null;
+
+  const rawCaption = String(alt || title || "").trim();
+  const caption = rawCaption && !GENERIC_ALT_RE.test(rawCaption) ? rawCaption : "";
+
+  if (failed) {
+    return (
+      <span className="md-img-wrap">
+        <span className="md-img-error">
+          <ImageOff size={15} />
+          <span>图片加载失败{caption ? `：${caption}` : ""}</span>
+          <a href={src} target="_blank" rel="noreferrer noopener">
+            打开原图 <ExternalLink size={12} />
+          </a>
+        </span>
+      </span>
+    );
+  }
+
+  return (
+    <span className="md-img-wrap">
+      <button
+        type="button"
+        className="md-img-btn"
+        onClick={() => onOpenLightbox({ src, alt: rawCaption, caption })}
+        title="点击放大查看图片"
+      >
+        <img
+          src={src}
+          alt={rawCaption || "笔记图片"}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+        />
+        <span className="md-img-zoom-hint" aria-hidden="true">
+          <ZoomIn size={14} />
+        </span>
+      </button>
+      {caption ? <span className="md-img-caption">{caption}</span> : null}
+    </span>
+  );
+}
+
 export default function Markdown({ children, className = "" }) {
+  const [lightboxImage, setLightboxImage] = useState(null);
+
   return (
     <div className={`markdown ${className}`}>
       <ReactMarkdown
@@ -554,10 +685,21 @@ export default function Markdown({ children, className = "" }) {
             </a>
           ),
           pre: CodeBlock,
+          img: ({ src, alt, title }) => (
+            <MarkdownImage
+              src={src}
+              alt={alt}
+              title={title}
+              onOpenLightbox={setLightboxImage}
+            />
+          ),
         }}
       >
         {normalizeMarkdown(children)}
       </ReactMarkdown>
+      {lightboxImage ? (
+        <ImageLightbox image={lightboxImage} onClose={() => setLightboxImage(null)} />
+      ) : null}
     </div>
   );
 }
